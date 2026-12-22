@@ -1,0 +1,42 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000016",
+      "harnessId": "codex",
+      "projectKey": "/home/u/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "startedAt": "2026-01-16T10:00:00.000Z",
+      "endedAt": "2026-01-16T10:00:08.000Z",
+      "durationMs": 8000,
+      "modelPrimary": "gpt-old",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "uncachedInput": 150,
+      "cachedInput": 40,
+      "output": 18,
+      "reasoningOutput": 1,
+      "turns": 2,
+      "apiCalls": 3,
+      "initiatorKind": "machine",
+      "initiatorSurface": "sdk-ts",
+      "initiatorAutomation": "sdk",
+      "harnessVersionFirst": "0.98.0",
+      "harnessVersionLast": "0.98.0",
+      "sourceSize": 1872,
+      "sourcePath": ".codex/sessions/2026/01/16/rollout-2026-01-16T10-00-00-c0de0000-0000-7000-8000-000000000016.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000016": {
+      "turn": 2,
+      "call": 3
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000016": {}
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000016": []
+  }
+}

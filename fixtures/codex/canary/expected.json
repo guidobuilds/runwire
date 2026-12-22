@@ -1,0 +1,95 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000011",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-11T10:00:00.000Z",
+      "endedAt": "2026-01-11T10:00:18.000Z",
+      "durationMs": 18000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "uncachedInput": 10,
+      "cachedInput": 0,
+      "output": 1,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "toolCalls": 3,
+      "compactions": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 4312,
+      "sourcePath": ".codex/sessions/2026/01/11/rollout-2026-01-11T10-00-00-c0de0000-0000-7000-8000-000000000011.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000012",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-12T10:00:00.000Z",
+      "endedAt": "2026-01-12T10:00:02.000Z",
+      "durationMs": 2000,
+      "turns": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 879,
+      "sourcePath": ".codex/sessions/2026/01/12/rollout-2026-01-12T10-00-00-c0de0000-0000-7000-8000-000000000012.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000011": {
+      "turn": 1,
+      "tool": 3,
+      "compaction": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000012": {
+      "turn": 1
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000011": {
+      "exec": 1,
+      "mcp": 1,
+      "web": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000012": {}
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000011": [],
+    "codex:c0de0000-0000-7000-8000-000000000012": []
+  },
+  "dispatchReceipts": {
+    "codex:c0de0000-0000-7000-8000-000000000011": [
+      {
+        "source": "orca",
+        "dispatchId": "ctx_bbb222",
+        "callId": "call_1",
+        "calledAt": "2026-01-11T10:00:06.000Z",
+        "returnedAt": "2026-01-11T10:00:07.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_ccc333",
+        "callId": "call_1",
+        "calledAt": "2026-01-11T10:00:06.000Z",
+        "returnedAt": "2026-01-11T10:00:07.000Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000014",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-14T10:00:00.000Z",
+      "endedAt": "2026-01-14T10:00:21.000Z",
+      "durationMs": 21000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 500,
+      "cachedInput": 200,
+      "output": 70,
+      "reasoningOutput": 7,
+      "turns": 1,
+      "apiCalls": 1,
+      "toolCalls": 8,
+      "initiatorKind": "machine",
+      "initiatorSurface": "exec",
+      "initiatorAutomation": "sdk",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 5779,
+      "sourcePath": ".codex/sessions/2026/01/14/rollout-2026-01-14T10-00-00-c0de0000-0000-7000-8000-000000000014.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000015",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-15T10:00:00.000Z",
+      "endedAt": "2026-01-15T10:00:03.000Z",
+      "durationMs": 3000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 50,
+      "cachedInput": 0,
+      "output": 5,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "desktop",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 471,
+      "sourcePath": "extra-home/sessions/2026/01/15/rollout-2026-01-15T10-00-00-c0de0000-0000-7000-8000-000000000015.jsonl.zst"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000014": {
+      "turn": 1,
+      "tool": 8,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000015": {
+      "turn": 1,
+      "call": 1
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000014": {
+      "exec": 8
+    },
+    "codex:c0de0000-0000-7000-8000-000000000015": {}
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000014": [],
+    "codex:c0de0000-0000-7000-8000-000000000015": []
+  },
+  "dispatchReceipts": {
+    "codex:c0de0000-0000-7000-8000-000000000014": [
+      {
+        "source": "orca",
+        "dispatchId": "ctx_666fff",
+        "callId": "call_dynamic",
+        "calledAt": "2026-01-14T10:00:15.000Z",
+        "returnedAt": "2026-01-14T10:00:16.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_222bbb",
+        "callId": "call_json",
+        "calledAt": "2026-01-14T10:00:03.000Z",
+        "returnedAt": "2026-01-14T10:00:04.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_333ccc",
+        "callId": "call_json",
+        "calledAt": "2026-01-14T10:00:03.000Z",
+        "returnedAt": "2026-01-14T10:00:04.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_111aaa",
+        "callId": "call_json",
+        "calledAt": "2026-01-14T10:00:03.000Z",
+        "returnedAt": "2026-01-14T10:00:04.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_888ccc",
+        "callId": "call_json",
+        "calledAt": "2026-01-14T10:00:03.000Z",
+        "returnedAt": "2026-01-14T10:00:04.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_444ddd",
+        "callId": "call_poll",
+        "calledAt": "2026-01-14T10:00:05.000Z",
+        "returnedAt": "2026-01-14T10:00:10.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_555eee",
+        "callId": "call_cell",
+        "calledAt": "2026-01-14T10:00:11.000Z",
+        "returnedAt": "2026-01-14T10:00:14.000Z"
+      }
+    ]
+  }
+}

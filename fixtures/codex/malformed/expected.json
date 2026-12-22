@@ -1,0 +1,77 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000013",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-13T10:00:00.000Z",
+      "endedAt": "2026-01-13T10:00:05.000Z",
+      "durationMs": 5000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 100,
+      "cachedInput": 0,
+      "output": 10,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 1444,
+      "sourcePath": ".codex/sessions/2026/01/13/rollout-2026-01-13T10-00-00-c0de0000-0000-7000-8000-000000000013.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000013": {
+      "turn": 1,
+      "call": 1
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000013": {}
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000013": [
+      {
+        "level": "warn",
+        "code": "malformed-json-line"
+      },
+      {
+        "level": "warn",
+        "code": "invalid-record"
+      },
+      {
+        "level": "warn",
+        "code": "invalid-record"
+      },
+      {
+        "level": "warn",
+        "code": "malformed-json-line"
+      },
+      {
+        "level": "info",
+        "code": "source-truncated"
+      },
+      {
+        "level": "info",
+        "code": "unknown-record-type",
+        "count": 1
+      },
+      {
+        "level": "info",
+        "code": "unpaired-tool-result",
+        "count": 1
+      }
+    ]
+  }
+}

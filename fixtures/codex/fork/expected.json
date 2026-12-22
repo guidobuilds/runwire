@@ -1,0 +1,320 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000006",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-06T10:00:00.000Z",
+      "endedAt": "2026-01-06T10:00:06.000Z",
+      "durationMs": 6000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 800,
+      "cachedInput": 100,
+      "output": 90,
+      "reasoningOutput": 9,
+      "turns": 1,
+      "apiCalls": 1,
+      "toolCalls": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 1761,
+      "sourcePath": ".codex/sessions/2026/01/06/rollout-2026-01-06T10-00-00-c0de0000-0000-7000-8000-000000000006.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000007",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "subagent",
+      "depth": 1,
+      "forkedFrom": "codex:c0de0000-0000-7000-8000-000000000006",
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-07T10:00:00.000Z",
+      "endedAt": "2026-01-07T10:00:08.001Z",
+      "durationMs": 8001,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 50,
+      "cachedInput": 50,
+      "output": 9,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "machine",
+      "initiatorSurface": "cli",
+      "initiatorAutomation": "subagent-dispatch",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 2722,
+      "sourcePath": ".codex/sessions/2026/01/07/rollout-2026-01-07T10-00-00-c0de0000-0000-7000-8000-000000000007.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000008",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "subagent",
+      "depth": 1,
+      "forkedFrom": "codex:c0de0000-0000-7000-8000-000000000006",
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-08T10:00:00.000Z",
+      "endedAt": "2026-01-08T10:00:03.004Z",
+      "durationMs": 3004,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "uncachedInput": 40,
+      "cachedInput": 0,
+      "output": 4,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "machine",
+      "initiatorSurface": "cli",
+      "initiatorAutomation": "subagent-dispatch",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 1743,
+      "sourcePath": ".codex/sessions/2026/01/08/rollout-2026-01-08T10-00-00-c0de0000-0000-7000-8000-000000000008.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000009",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "subagent",
+      "depth": 1,
+      "forkedFrom": "codex:c0de0000-0000-7000-8000-000000000006",
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-09T10:00:00.000Z",
+      "endedAt": "2026-01-09T10:00:07.001Z",
+      "durationMs": 7001,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 50,
+      "cachedInput": 50,
+      "output": 9,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "machine",
+      "initiatorSurface": "cli",
+      "initiatorAutomation": "subagent-dispatch",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 2498,
+      "sourcePath": ".codex/sessions/2026/01/09/rollout-2026-01-09T10-00-00-c0de0000-0000-7000-8000-000000000009.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000010",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "fork",
+      "depth": 0,
+      "forkedFrom": "codex:c0de0000-0000-7000-8000-000000000006",
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-10T10:00:00.000Z",
+      "endedAt": "2026-01-10T10:00:03.000Z",
+      "durationMs": 3000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 60,
+      "cachedInput": 0,
+      "output": 6,
+      "reasoningOutput": 0,
+      "turns": 1,
+      "apiCalls": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 1190,
+      "sourcePath": ".codex/sessions/2026/01/10/rollout-2026-01-10T10-00-00-c0de0000-0000-7000-8000-000000000010.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000017",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "subagent",
+      "depth": 1,
+      "forkedFrom": "codex:c0de0000-0000-7000-8000-000000000006",
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-17T10:00:00.000Z",
+      "endedAt": "2026-01-17T10:00:10.001Z",
+      "durationMs": 10001,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 100,
+      "cachedInput": 100,
+      "output": 16,
+      "reasoningOutput": 0,
+      "turns": 2,
+      "apiCalls": 2,
+      "initiatorKind": "machine",
+      "initiatorSurface": "cli",
+      "initiatorAutomation": "subagent-dispatch",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 3237,
+      "sourcePath": ".codex/sessions/2026/01/17/rollout-2026-01-17T10-00-00-c0de0000-0000-7000-8000-000000000017.jsonl"
+    },
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000018",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "parentId": "codex:c0de0000-0000-7000-8000-000000000006",
+      "relation": "subagent",
+      "depth": 1,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-18T10:00:00.000Z",
+      "endedAt": "2026-01-18T10:00:07.000Z",
+      "durationMs": 7000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 0,
+      "modePrimary": "default",
+      "modeChanges": 0,
+      "effort": "medium",
+      "uncachedInput": 220,
+      "cachedInput": 0,
+      "output": 22,
+      "reasoningOutput": 0,
+      "turns": 2,
+      "apiCalls": 2,
+      "initiatorKind": "machine",
+      "initiatorSurface": "cli",
+      "initiatorAutomation": "subagent-dispatch",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 2158,
+      "sourcePath": ".codex/sessions/2026/01/18/rollout-2026-01-18T10-00-00-c0de0000-0000-7000-8000-000000000018.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000006": {
+      "turn": 1,
+      "tool": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000007": {
+      "turn": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000008": {
+      "turn": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000009": {
+      "turn": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000010": {
+      "turn": 1,
+      "call": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000017": {
+      "turn": 2,
+      "call": 2
+    },
+    "codex:c0de0000-0000-7000-8000-000000000018": {
+      "turn": 2,
+      "call": 2
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000006": {
+      "exec": 1
+    },
+    "codex:c0de0000-0000-7000-8000-000000000007": {},
+    "codex:c0de0000-0000-7000-8000-000000000008": {},
+    "codex:c0de0000-0000-7000-8000-000000000009": {},
+    "codex:c0de0000-0000-7000-8000-000000000010": {},
+    "codex:c0de0000-0000-7000-8000-000000000017": {},
+    "codex:c0de0000-0000-7000-8000-000000000018": {}
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000006": [],
+    "codex:c0de0000-0000-7000-8000-000000000007": [
+      {
+        "level": "info",
+        "code": "replayed-history-skipped",
+        "count": 4
+      }
+    ],
+    "codex:c0de0000-0000-7000-8000-000000000008": [
+      {
+        "level": "info",
+        "code": "replayed-history-skipped",
+        "count": 4
+      }
+    ],
+    "codex:c0de0000-0000-7000-8000-000000000009": [
+      {
+        "level": "info",
+        "code": "replayed-history-skipped",
+        "count": 4
+      }
+    ],
+    "codex:c0de0000-0000-7000-8000-000000000010": [],
+    "codex:c0de0000-0000-7000-8000-000000000017": [
+      {
+        "level": "info",
+        "code": "replayed-history-skipped",
+        "count": 4
+      }
+    ],
+    "codex:c0de0000-0000-7000-8000-000000000018": []
+  },
+  "dispatchReceipts": {
+    "codex:c0de0000-0000-7000-8000-000000000006": [
+      {
+        "source": "orca",
+        "dispatchId": "ctx_aaa111",
+        "callId": "call_launch",
+        "calledAt": "2026-01-06T10:00:03.000Z",
+        "returnedAt": "2026-01-06T10:00:04.000Z"
+      }
+    ]
+  }
+}
