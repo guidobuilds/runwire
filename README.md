@@ -67,7 +67,8 @@ bun run dev                # API on :8787 + web UI on :5173
 
 `bun run dev` starts both halves under one process; `Ctrl-C` stops both. Use
 `./scripts/dev.sh --import` to refresh the database before starting, `--db <path>` to pick another
-store, and `--port <n>` for another API port.
+store, and `--web-port <n>` / `--api-port <n>` when the default ports are taken
+(`bun run dev --web-port 5180 --api-port 8788`).
 
 To inspect sessions without writing anything:
 
