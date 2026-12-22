@@ -8,12 +8,13 @@ import type {
   Scope,
   SignalsQuery,
   SortDirection,
+  TimelineField,
   TimelineQuery,
-  TokenField,
 } from '@runwire/core';
 
 const SCOPES = new Set<Scope>(['own', 'tree']);
-const TOKEN_FIELDS = new Set<TokenField>([
+const TIMELINE_FIELDS = new Set<TimelineField>([
+  'promptInput',
   'uncachedInput',
   'cachedInput',
   'cacheWrite',
@@ -63,7 +64,7 @@ const EVENT_ACTIONS = new Set<EventAction>([
 export type ParsedProfileQuery =
   | { view: 'spawns'; query: ProfileSpawnsQuery }
   | { view: 'signals'; query: SignalsQuery }
-  | { view: 'timeline'; field: TokenField; query: TimelineQuery }
+  | { view: 'timeline'; field: TimelineField; query: TimelineQuery }
   | { view: 'merged'; query: MergedEventsQuery }
   | { view: 'lanes'; query: { scope: Scope } }
   | { view: 'models' }
@@ -157,13 +158,13 @@ export function parseProfileQuery(
 
   if (viewRaw === 'timeline') {
     const fieldRaw = params.get('field') ?? 'output';
-    if (!TOKEN_FIELDS.has(fieldRaw as TokenField)) return invalid('field');
+    if (!TIMELINE_FIELDS.has(fieldRaw as TimelineField)) return invalid('field');
     return {
       ok: true,
       value: {
         view: 'timeline',
-        field: fieldRaw as TokenField,
-        query: { scope, field: fieldRaw as TokenField },
+        field: fieldRaw as TimelineField,
+        query: { scope, field: fieldRaw as TimelineField },
       },
     };
   }

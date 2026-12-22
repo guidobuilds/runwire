@@ -1,9 +1,12 @@
 import type {
+  CacheBreak,
   ContextMetrics,
+  CostSummary,
   Event,
   EventAction,
   EventSortField,
   LaneAgent,
+  LaneCacheBreak,
   LaneCallKind,
   LaneEvent,
   LaneModel,
@@ -12,19 +15,20 @@ import type {
   MergedEventsResponse,
   ModelsResponse,
   ModelUsageEntry,
-  ModelUsageGroup,
   ProfileContextDescendant,
   ProfileContextResponse,
+  ProfileLineage,
+  ProfileScopeUsage,
   ProfileSpawnsQuery,
   ProfileSpawnsResponse,
   Scope,
   SignalsQuery,
   SignalsResponse,
   SortDirection,
+  TimelineField,
   TimelinePoint,
   TimelineQuery,
   TimelineResponse,
-  TokenField,
   UsageSeries,
 } from '@runwire/core';
 import { apiFetch } from './client';
@@ -67,8 +71,9 @@ function isScope(value: unknown): value is Scope {
   return value === 'own' || value === 'tree';
 }
 
-function isTokenField(value: unknown): value is TokenField {
+function isTimelineField(value: unknown): value is TimelineField {
   return (
+    value === 'promptInput' ||
     value === 'uncachedInput' ||
     value === 'cachedInput' ||
     value === 'cacheWrite' ||
@@ -129,6 +134,29 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+const invalidCacheBreak = () => new TypeError('invalid session profile cache break');
+
+function normalizeCacheBreakFacts(value: unknown): LaneCacheBreak {
+  if (
+    !isRecord(value) ||
+    typeof value.rereadTokens !== 'number' ||
+    !isNullableNumber(value.pauseMs) ||
+    typeof value.modelChanged !== 'boolean'
+  )
+    throw invalidCacheBreak();
+  return {
+    rereadTokens: value.rereadTokens,
+    pauseMs: value.pauseMs,
+    modelChanged: value.modelChanged,
+  };
+}
+
+function normalizeCacheBreak(value: unknown): CacheBreak {
+  if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.seq !== 'number')
+    throw invalidCacheBreak();
+  return { sessionId: value.sessionId, seq: value.seq, ...normalizeCacheBreakFacts(value) };
+}
+
 function normalizeSignals(value: unknown): SessionProfileSignals {
   if (
     !isRecord(value) ||
@@ -142,6 +170,8 @@ function normalizeSignals(value: unknown): SessionProfileSignals {
     !isRecord(value.toolCalls) ||
     typeof value.toolCalls.total !== 'number' ||
     typeof value.toolCalls.mcp !== 'number' ||
+    typeof value.toolCalls.failed !== 'number' ||
+    !Array.isArray(value.cacheBreaks) ||
     !isStringArray(value.mcpServers) ||
     typeof value.skillCalls !== 'number' ||
     !isStringArray(value.skillNames)
@@ -158,7 +188,12 @@ function normalizeSignals(value: unknown): SessionProfileSignals {
       unknown: value.compactions.unknown,
     },
     modelChanges: value.modelChanges,
-    toolCalls: { total: value.toolCalls.total, mcp: value.toolCalls.mcp },
+    cacheBreaks: value.cacheBreaks.map(normalizeCacheBreak),
+    toolCalls: {
+      total: value.toolCalls.total,
+      mcp: value.toolCalls.mcp,
+      failed: value.toolCalls.failed,
+    },
     mcpServers: value.mcpServers,
     skillCalls: value.skillCalls,
     skillNames: value.skillNames,
@@ -251,7 +286,7 @@ function normalizeTimeline(value: unknown): SessionProfileTimeline {
     !isRecord(value) ||
     typeof value.sessionId !== 'string' ||
     !isScope(value.scope) ||
-    !isTokenField(value.field) ||
+    !isTimelineField(value.field) ||
     !Array.isArray(value.series) ||
     !Array.isArray(value.points) ||
     !Array.isArray(value.spawns) ||
@@ -296,8 +331,23 @@ function normalizeMergedEvent(value: unknown): Event {
   };
   switch (value.kind) {
     case 'call':
-      if (typeof value.model !== 'string' && value.model !== null) break;
-      return { ...base, kind: 'call', model: value.model };
+      if (
+        (typeof value.model !== 'string' && value.model !== null) ||
+        !isNullableNumber(value.inputTokens) ||
+        !isNullableNumber(value.cachedInputTokens) ||
+        !isNullableNumber(value.outputTokens) ||
+        typeof value.cacheBreak !== 'boolean'
+      )
+        break;
+      return {
+        ...base,
+        kind: 'call',
+        model: value.model,
+        inputTokens: value.inputTokens,
+        cachedInputTokens: value.cachedInputTokens,
+        outputTokens: value.outputTokens,
+        cacheBreak: value.cacheBreak,
+      };
     case 'tool': {
       if (
         (typeof value.category !== 'string' && value.category !== null) ||
@@ -383,21 +433,25 @@ function normalizeModelUsageEntry(value: unknown): ModelUsageEntry {
   if (
     !isRecord(value) ||
     typeof value.model !== 'string' ||
+    typeof value.calls !== 'number' ||
+    !isNullableNumber(value.inputTokens) ||
+    !isNullableNumber(value.cacheReadShare) ||
     typeof value.outputTokens !== 'number' ||
-    typeof value.share !== 'number'
+    typeof value.share !== 'number' ||
+    typeof value.usedBySession !== 'boolean' ||
+    typeof value.subagentCount !== 'number'
   ) {
     throw new TypeError('invalid session profile model usage entry');
   }
-  return { model: value.model, outputTokens: value.outputTokens, share: value.share };
-}
-
-function normalizeModelUsageGroup(value: unknown): ModelUsageGroup {
-  if (!isRecord(value) || typeof value.outputTokens !== 'number' || !Array.isArray(value.models)) {
-    throw new TypeError('invalid session profile model usage group');
-  }
   return {
+    model: value.model,
+    calls: value.calls,
+    inputTokens: value.inputTokens,
+    cacheReadShare: value.cacheReadShare,
     outputTokens: value.outputTokens,
-    models: value.models.map(normalizeModelUsageEntry),
+    share: value.share,
+    usedBySession: value.usedBySession,
+    subagentCount: value.subagentCount,
   };
 }
 
@@ -405,16 +459,16 @@ function normalizeModelsResponse(value: unknown): SessionProfileModels {
   if (
     !isRecord(value) ||
     typeof value.sessionId !== 'string' ||
-    !isRecord(value.session) ||
-    !isRecord(value.descendants)
+    typeof value.outputTokens !== 'number' ||
+    !Array.isArray(value.models)
   ) {
     throw new TypeError('invalid session profile models response');
   }
   return {
     view: 'models',
     sessionId: value.sessionId,
-    session: normalizeModelUsageGroup(value.session),
-    descendants: normalizeModelUsageGroup(value.descendants),
+    outputTokens: value.outputTokens,
+    models: value.models.map(normalizeModelUsageEntry),
   };
 }
 
@@ -425,7 +479,13 @@ function isNullableNumber(value: unknown): value is number | null {
 function normalizeContextMetrics(value: unknown): ContextMetrics {
   if (
     !isRecord(value) ||
+    typeof value.calls !== 'number' ||
     typeof value.observedCalls !== 'number' ||
+    !isNullableNumber(value.uncachedInput) ||
+    !isNullableNumber(value.cachedInput) ||
+    !isNullableNumber(value.cacheWrite) ||
+    !isNullableNumber(value.output) ||
+    !isNullableNumber(value.reasoningOutput) ||
     !isNullableNumber(value.promptInput) ||
     !isNullableNumber(value.avgPromptInput) ||
     !isNullableNumber(value.p95PromptInput) ||
@@ -435,7 +495,13 @@ function normalizeContextMetrics(value: unknown): ContextMetrics {
     throw new TypeError('invalid session profile context metrics');
   }
   return {
+    calls: value.calls,
     observedCalls: value.observedCalls,
+    uncachedInput: value.uncachedInput,
+    cachedInput: value.cachedInput,
+    cacheWrite: value.cacheWrite,
+    output: value.output,
+    reasoningOutput: value.reasoningOutput,
     promptInput: value.promptInput,
     avgPromptInput: value.avgPromptInput,
     p95PromptInput: value.p95PromptInput,
@@ -452,7 +518,7 @@ function normalizeContextDescendant(value: unknown): ProfileContextDescendant {
     typeof value.relativeDepth !== 'number' ||
     (typeof value.agentType !== 'string' && value.agentType !== null) ||
     (typeof value.startedAt !== 'string' && value.startedAt !== null) ||
-    !isNullableNumber(value.durationMs) ||
+    !isNullableNumber(value.activeMs) ||
     (typeof value.modelPrimary !== 'string' && value.modelPrimary !== null) ||
     !isNullableNumber(value.costUsd)
   ) {
@@ -464,10 +530,67 @@ function normalizeContextDescendant(value: unknown): ProfileContextDescendant {
     relativeDepth: value.relativeDepth,
     agentType: value.agentType,
     startedAt: value.startedAt,
-    durationMs: value.durationMs,
+    activeMs: value.activeMs,
     modelPrimary: value.modelPrimary,
     costUsd: value.costUsd,
     metrics: normalizeContextMetrics(value.metrics),
+  };
+}
+
+function normalizeCost(value: unknown): CostSummary {
+  if (
+    !isRecord(value) ||
+    !isNullableNumber(value.costUsd) ||
+    typeof value.reportedSessions !== 'number' ||
+    typeof value.totalSessions !== 'number'
+  )
+    throw new TypeError('invalid session profile cost');
+  return {
+    costUsd: value.costUsd,
+    reportedSessions: value.reportedSessions,
+    totalSessions: value.totalSessions,
+  };
+}
+
+function normalizeScopeUsage(value: unknown): ProfileScopeUsage {
+  if (!isRecord(value)) throw new TypeError('invalid session profile scope usage');
+  return { metrics: normalizeContextMetrics(value.metrics), cost: normalizeCost(value.cost) };
+}
+
+function normalizeLineage(value: unknown): ProfileLineage | null {
+  if (value === null) return null;
+  const invalid = () => new TypeError('invalid session profile lineage');
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.ancestors) ||
+    !isNullableNumber(value.outputShare) ||
+    !isNullableNumber(value.notFromCacheShare)
+  )
+    throw invalid();
+  const ancestors = value.ancestors.map((ancestor: unknown) => {
+    if (
+      !isRecord(ancestor) ||
+      typeof ancestor.id !== 'string' ||
+      typeof ancestor.name !== 'string' ||
+      !laneString(ancestor.agentType)
+    )
+      throw invalid();
+    return { id: ancestor.id, name: ancestor.name, agentType: ancestor.agentType };
+  });
+  const launch = value.launchedBy;
+  if (
+    launch !== null &&
+    (!isRecord(launch) ||
+      typeof launch.sessionId !== 'string' ||
+      typeof launch.seq !== 'number' ||
+      !laneString(launch.at))
+  )
+    throw invalid();
+  return {
+    ancestors,
+    launchedBy: launch as ProfileLineage['launchedBy'],
+    outputShare: value.outputShare,
+    notFromCacheShare: value.notFromCacheShare,
   };
 }
 
@@ -475,6 +598,8 @@ function normalizeContext(value: unknown): SessionProfileContext {
   if (
     !isRecord(value) ||
     typeof value.sessionId !== 'string' ||
+    !isNullableNumber(value.activeMs) ||
+    !isNullableNumber(value.elapsedMs) ||
     !Array.isArray(value.descendants)
   ) {
     throw new TypeError('invalid session profile context response');
@@ -482,8 +607,12 @@ function normalizeContext(value: unknown): SessionProfileContext {
   return {
     view: 'context',
     sessionId: value.sessionId,
-    own: normalizeContextMetrics(value.own),
-    tree: normalizeContextMetrics(value.tree),
+    own: normalizeScopeUsage(value.own),
+    subagents: normalizeScopeUsage(value.subagents),
+    tree: normalizeScopeUsage(value.tree),
+    activeMs: value.activeMs,
+    elapsedMs: value.elapsedMs,
+    lineage: normalizeLineage(value.lineage),
     descendants: value.descendants.map(normalizeContextDescendant),
   };
 }
@@ -560,7 +689,16 @@ function normalizeLaneAgent(value: unknown, modelCount: number): LaneAgent {
           typeof v === 'number' && Number.isInteger(v) && v >= -1 && v < modelCount,
       ),
       promptInput: laneArray(calls.promptInput, length, laneTokens),
+      uncachedInput: laneArray(calls.uncachedInput, length, laneTokens),
+      cachedInput: laneArray(calls.cachedInput, length, laneTokens),
+      cacheWrite: laneArray(calls.cacheWrite, length, laneTokens),
       output: laneArray(calls.output, length, laneTokens),
+      reasoningOutput: laneArray(calls.reasoningOutput, length, laneTokens),
+      cacheBreak: laneArray(
+        calls.cacheBreak,
+        length,
+        (v): v is Record<string, unknown> | null => v === null || isRecord(v),
+      ).map((facts) => (facts === null ? null : normalizeCacheBreakFacts(facts))),
       kind: laneArray(calls.kind, length, kind),
       tools: laneArray(calls.tools, length, laneCount),
       mechanical: laneArray(calls.mechanical, length, (v): v is boolean => typeof v === 'boolean'),

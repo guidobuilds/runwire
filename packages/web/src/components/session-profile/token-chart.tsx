@@ -1,4 +1,4 @@
-import type { Scope, TokenField } from '@runwire/core';
+import type { ContextMetrics, Scope, TimelineField } from '@runwire/core';
 import { Bot, ZoomIn } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -12,14 +12,6 @@ import {
 } from 'recharts';
 import { Button } from '@/components/ui/button';
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
   type ChartConfig,
   ChartContainer,
   ChartLegend,
@@ -29,19 +21,30 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useSessionProfileTimeline } from '@/queries/session-profile';
-import { FIELD_LABELS, formatCompact, formatDuration, readableModel, TOKEN_FIELDS } from './format';
+import {
+  FIELD_LABELS,
+  formatCompact,
+  formatDuration,
+  formatTokens,
+  GENERATED_FIELDS,
+  PROMPT_FIELDS,
+  readableModel,
+} from './format';
 import { buildTimeDomain, toMs } from './time-scale';
 
 export type TokenChartProps = {
   sessionId: string;
-  initialField?: TokenField;
+  initialField?: TimelineField;
+  metrics?: ContextMetrics;
   refresh?: number;
 };
 
@@ -209,49 +212,80 @@ function totalAtOrBefore(data: readonly ChartDatum[], x: number): number | null 
   return value;
 }
 
-export function TokenChart({ sessionId, initialField = 'output', refresh = 0 }: TokenChartProps) {
-  const [field, setField] = useState<TokenField>(initialField);
-  const timeline = useSessionProfileTimeline(sessionId, { scope, field, refresh });
+const FIELD_GROUPS = [
+  { label: 'Prompt input', fields: PROMPT_FIELDS },
+  { label: 'Generated', fields: GENERATED_FIELDS },
+] as const;
 
-  const fieldPicker = (
-    <Select value={field} onValueChange={(value) => value && setField(value as TokenField)}>
+function FieldPicker({
+  field,
+  metrics,
+  onChange,
+}: {
+  field: TimelineField;
+  metrics: ContextMetrics | undefined;
+  onChange: (field: TimelineField) => void;
+}) {
+  return (
+    <Select onValueChange={(value) => value && onChange(value as TimelineField)} value={field}>
       <SelectTrigger aria-label="Token field" size="sm">
-        <SelectValue />
+        <SelectValue>{FIELD_LABELS[field]}</SelectValue>
       </SelectTrigger>
-      <SelectContent>
-        {TOKEN_FIELDS.map((item) => (
-          <SelectItem key={item} value={item}>
-            {FIELD_LABELS[item]}
-          </SelectItem>
+      <SelectContent align="end" className="w-64">
+        {FIELD_GROUPS.map((group) => (
+          <SelectGroup key={group.label}>
+            <SelectLabel>{group.label}</SelectLabel>
+            {group.fields.map((item) => (
+              <SelectItem aria-label={FIELD_LABELS[item]} key={item} value={item}>
+                <span className={item === 'reasoningOutput' ? 'pl-4' : undefined}>
+                  {FIELD_LABELS[item]}
+                </span>
+                {metrics ? (
+                  <span className="ml-auto font-mono text-muted-foreground tabular-nums">
+                    {formatTokens(metrics[item])}
+                  </span>
+                ) : null}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         ))}
       </SelectContent>
     </Select>
   );
+}
+
+export function TokenChart({
+  sessionId,
+  initialField = 'output',
+  metrics,
+  refresh = 0,
+}: TokenChartProps) {
+  const [field, setField] = useState<TimelineField>(initialField);
+  const timeline = useSessionProfileTimeline(sessionId, { scope, field, refresh });
+  const description =
+    field === 'reasoningOutput' ? 'reasoning, already counted in output,' : FIELD_LABELS[field];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Token usage</CardTitle>
-        <CardDescription>
-          Cumulative {FIELD_LABELS[field].toLowerCase()} across the whole tree
-        </CardDescription>
-        <CardAction>{fieldPicker}</CardAction>
-      </CardHeader>
-      <CardContent>
-        {timeline.isLoading ? <Skeleton className="h-[300px] w-full" /> : null}
-        {timeline.isError ? (
-          <div className="flex h-[300px] flex-col items-center justify-center gap-2 text-sm">
-            <p className="text-muted-foreground">Token usage could not be loaded.</p>
-            <Button onClick={() => void timeline.refetch()} size="sm" type="button">
-              Retry
-            </Button>
-          </div>
-        ) : null}
-        {timeline.data ? (
-          <TokenChartBody data={timeline.data} field={field} key={`${sessionId}:${field}`} />
-        ) : null}
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground text-sm">
+          Cumulative {description.toLowerCase()} for this session and its subagents
+        </p>
+        <FieldPicker field={field} metrics={metrics} onChange={setField} />
+      </div>
+      {timeline.isLoading ? <Skeleton className="h-[300px] w-full" /> : null}
+      {timeline.isError ? (
+        <div className="flex h-[300px] flex-col items-center justify-center gap-2 text-sm">
+          <p className="text-muted-foreground">Token usage could not be loaded.</p>
+          <Button onClick={() => void timeline.refetch()} size="sm" type="button">
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {timeline.data ? (
+        <TokenChartBody data={timeline.data} field={field} key={`${sessionId}:${field}`} />
+      ) : null}
+    </div>
   );
 }
 
@@ -260,7 +294,7 @@ function TokenChartBody({
   field,
 }: {
   data: NonNullable<ReturnType<typeof useSessionProfileTimeline>['data']>;
-  field: TokenField;
+  field: TimelineField;
 }) {
   const [timelineMode, setTimelineMode] = useState<TimelineMode>('compressed');
   const [zoomRange, setZoomRange] = useState<{ startIndex: number; endIndex: number } | null>(null);

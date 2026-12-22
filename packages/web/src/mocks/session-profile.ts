@@ -1,5 +1,6 @@
 import type {
   CausalStatus,
+  ContextMetrics,
   Event,
   EventAction,
   EventKind,
@@ -9,7 +10,7 @@ import type {
   ProfileSpawnsResponse,
   Scope,
   SortDirection,
-  TokenField,
+  TimelineField,
   UsageSeries,
 } from '@runwire/core';
 import { HttpResponse, http } from 'msw';
@@ -98,7 +99,16 @@ function signalsResponse(scope: Scope): SessionProfileSignals {
     scope,
     compactions: { auto: 2, manual: 1, unknown: 1 },
     modelChanges: 1,
-    toolCalls: { total: 6, mcp: 2 },
+    cacheBreaks: [
+      {
+        sessionId: PROFILE_ROOT_ID,
+        seq: 9,
+        rereadTokens: 120_000,
+        pauseMs: 1_320_000,
+        modelChanged: false,
+      },
+    ],
+    toolCalls: { total: 6, mcp: 2, failed: 1 },
     mcpServers: ['plugin_engram_engram'],
     skillCalls: 1,
     skillNames: ['skill-doctor'],
@@ -138,7 +148,7 @@ const TIMELINE_SERIES: readonly UsageSeries[] = [
   },
 ];
 
-function timelineResponse(scope: Scope, field: TokenField): SessionProfileTimeline {
+function timelineResponse(scope: Scope, field: TimelineField): SessionProfileTimeline {
   return {
     view: 'timeline',
     sessionId: PROFILE_ROOT_ID,
@@ -320,20 +330,46 @@ function modelsResponse(): SessionProfileModels {
   return {
     view: 'models',
     sessionId: PROFILE_ROOT_ID,
-    session: {
-      outputTokens: 1000,
-      models: [
-        { model: 'claude-sonnet-5', outputTokens: 900, share: 0.9 },
-        { model: 'claude-haiku-4', outputTokens: 0, share: 0 },
-      ],
-    },
-    descendants: {
-      outputTokens: 400,
-      models: [
-        { model: 'claude-opus-4', outputTokens: 300, share: 0.75 },
-        { model: 'claude-haiku-4', outputTokens: 100, share: 0.25 },
-      ],
-    },
+    outputTokens: 1400,
+    models: [
+      {
+        model: 'claude-sonnet-5',
+        calls: 4,
+        inputTokens: 4000,
+        cacheReadShare: 0.25,
+        outputTokens: 1000,
+        share: 1000 / 1400,
+        usedBySession: true,
+        subagentCount: 1,
+      },
+      {
+        model: 'claude-opus-4',
+        calls: 3,
+        inputTokens: null,
+        cacheReadShare: null,
+        outputTokens: 400,
+        share: 400 / 1400,
+        usedBySession: false,
+        subagentCount: 2,
+      },
+    ],
+  };
+}
+
+function metrics(calls: number, promptInput: number, cachedInput: number): ContextMetrics {
+  return {
+    calls,
+    observedCalls: calls,
+    promptInput,
+    avgPromptInput: promptInput / calls,
+    p95PromptInput: 1500,
+    peakPromptInput: 2000,
+    cacheReadShare: cachedInput / promptInput,
+    uncachedInput: promptInput - cachedInput - 100,
+    cachedInput,
+    cacheWrite: 100,
+    output: calls * 100,
+    reasoningOutput: calls * 25,
   };
 }
 
@@ -342,21 +378,20 @@ function contextResponse(): SessionProfileContext {
     view: 'context',
     sessionId: PROFILE_ROOT_ID,
     own: {
-      observedCalls: 4,
-      promptInput: 4000,
-      avgPromptInput: 1000,
-      p95PromptInput: 1200,
-      peakPromptInput: 1500,
-      cacheReadShare: 0.25,
+      metrics: metrics(4, 4000, 1000),
+      cost: { costUsd: 0.3, reportedSessions: 1, totalSessions: 1 },
+    },
+    subagents: {
+      metrics: metrics(5, 5000, 1700),
+      cost: { costUsd: 0.12, reportedSessions: 1, totalSessions: 2 },
     },
     tree: {
-      observedCalls: 9,
-      promptInput: 9000,
-      avgPromptInput: 1000,
-      p95PromptInput: 1500,
-      peakPromptInput: 2000,
-      cacheReadShare: 0.3,
+      metrics: metrics(9, 9000, 2700),
+      cost: { costUsd: 0.42, reportedSessions: 2, totalSessions: 3 },
     },
+    activeMs: 1_200_000,
+    elapsedMs: 1_800_000,
+    lineage: null,
     descendants: [
       {
         id: PROFILE_CHILD_ID,
@@ -364,17 +399,10 @@ function contextResponse(): SessionProfileContext {
         relativeDepth: 1,
         agentType: 'worker',
         startedAt: '2026-09-01T10:05:00.000Z',
-        durationMs: 600000,
+        activeMs: 600_000,
         modelPrimary: 'claude-sonnet-5',
         costUsd: 0.12,
-        metrics: {
-          observedCalls: 3,
-          promptInput: 3000,
-          avgPromptInput: 1000,
-          p95PromptInput: 1200,
-          peakPromptInput: 1400,
-          cacheReadShare: 0.2,
-        },
+        metrics: metrics(3, 3000, 600),
       },
       {
         id: PROFILE_GRANDCHILD_ID,
@@ -382,24 +410,29 @@ function contextResponse(): SessionProfileContext {
         relativeDepth: 2,
         agentType: null,
         startedAt: '2026-09-01T10:07:00.000Z',
-        durationMs: 120000,
+        activeMs: 20_000,
         modelPrimary: null,
         costUsd: null,
         metrics: {
-          observedCalls: 2,
-          promptInput: 2000,
-          avgPromptInput: 1000,
-          p95PromptInput: 1100,
-          peakPromptInput: 1100,
-          cacheReadShare: 0.4,
+          ...metrics(2, 2000, 0),
+          observedCalls: 0,
+          promptInput: null,
+          avgPromptInput: null,
+          p95PromptInput: null,
+          peakPromptInput: null,
+          cacheReadShare: null,
+          uncachedInput: null,
+          cachedInput: null,
+          cacheWrite: null,
         },
       },
     ],
   };
 }
 
-function isTokenField(value: string | null): value is TokenField {
+function isTimelineField(value: string | null): value is TimelineField {
   return (
+    value === 'promptInput' ||
     value === 'uncachedInput' ||
     value === 'cachedInput' ||
     value === 'cacheWrite' ||
@@ -449,7 +482,7 @@ export const sessionProfileHandlers = [
       const url = new URL(request.url);
       const scope: Scope = url.searchParams.get('scope') === 'own' ? 'own' : 'tree';
       const fieldParam = url.searchParams.get('field');
-      const field: TokenField = isTokenField(fieldParam) ? fieldParam : 'output';
+      const field: TimelineField = isTimelineField(fieldParam) ? fieldParam : 'output';
       return HttpResponse.json(timelineResponse(scope, field));
     } catch {
       return HttpResponse.json({ error: 'invalid request' }, { status: 400 });

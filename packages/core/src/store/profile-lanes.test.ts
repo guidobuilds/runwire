@@ -157,7 +157,7 @@ describe('readProfileLanes', () => {
     ]);
   });
 
-  test('drops echoes and null-at calls, preserves zero versus missing tokens and column lengths', () => {
+  test('drops calls that report nothing unless they launched a tool, and null-at calls', () => {
     step(0, 'call');
     step(1, 'call', { at: null, output: 9 });
     step(2, 'call', { at: null });
@@ -169,15 +169,17 @@ describe('readProfileLanes', () => {
     step(8, 'compaction');
     const res = read();
     const c = calls();
-    expect(res.callCount).toBe(3);
+    expect(res.callCount).toBe(2);
     expect(res.excludedNullAtCount).toBe(2);
-    expect(c.seq).toEqual([3, 4, 5]);
-    expect(c.at).toEqual([AT, AT, AT]);
-    expect(c.promptInput).toEqual([0, 35, null]);
-    expect(c.output).toEqual([null, null, 0]);
-    expect(c.tools).toEqual([0, 0, 0]);
-    expect(c.events[2]).toEqual([TRAILING_COMPACTION]);
-    for (const column of Object.values(c)) expect(column).toHaveLength(3);
+    expect(c.seq).toEqual([4, 6]);
+    expect(c.at).toEqual([AT, AT]);
+    expect(c.promptInput).toEqual([35, null]);
+    expect(c.cachedInput).toEqual([20, null]);
+    expect(c.output).toEqual([null, null]);
+    expect(c.tools).toEqual([0, 1]);
+    expect(c.kind).toEqual(['reply', 'write']);
+    expect(c.events[1]).toEqual([TRAILING_COMPACTION]);
+    for (const column of Object.values(c)) expect(column).toHaveLength(2);
   });
 
   test('orders a three-level tree DFS with null-first startedAt and id ties, own stays own', () => {
@@ -287,6 +289,9 @@ describe('readProfileLanes', () => {
     ]);
     expect(Object.keys(calls()).sort()).toEqual([
       'at',
+      'cacheBreak',
+      'cacheWrite',
+      'cachedInput',
       'events',
       'failed',
       'kind',
@@ -295,10 +300,12 @@ describe('readProfileLanes', () => {
       'model',
       'output',
       'promptInput',
+      'reasoningOutput',
       'seq',
       'skill',
       'spawns',
       'tools',
+      'uncachedInput',
     ]);
   });
 

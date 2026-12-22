@@ -20,6 +20,10 @@ export const laneTokens = [
   '--lane-compaction',
   '--lane-failure',
   '--lane-idle',
+  '--lane-cached',
+  '--lane-cache-write',
+  '--lane-uncached',
+  '--lane-cache-break',
 ] as const;
 export type LaneToken = (typeof laneTokens)[number];
 export type LaneTheme = Record<LaneToken, string>;

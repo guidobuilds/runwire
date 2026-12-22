@@ -2,12 +2,15 @@ import type { LanesResponse } from '@runwire/core';
 import { expect, it, vi } from 'vitest';
 import long from '../fixtures/long.json';
 import { buildModel, type LaneColumn, type LaneModelData } from '../model';
+import { lanesModel } from '../test-lanes';
 import {
+  axisNotes,
   axisTicks,
   compactionPositions,
+  contextScale,
   drawFrame,
   idleCuts,
-  idleLabels,
+  placeAxisNotes,
   prepareOverview,
   truncateLabel,
   visibleColumns,
@@ -93,35 +96,63 @@ it('places all eight Pi compactions at the context drop call centers independent
   expect(compactionPositions(after, { start: 0, span: 12 }, 120)).toEqual([{ index: 1, x: 10 }]);
 });
 
-it('leaves eight pixels between idle labels and keeps their row clear of call ticks', () => {
-  const cuts = [0, 30, 58, 90].map((index) => ({ index, duration: 3600000, label: '1h' }));
-  expect(
-    idleLabels(
-      cuts,
-      (index) => index,
+it('keeps axis notes apart, inside the plot, and lets cache breaks win the space', () => {
+  const note = (index: number, cacheBreak = false) => ({ index, label: '1h', cacheBreak });
+  const place = (notes: ReturnType<typeof note>[], offset = 0) =>
+    placeAxisNotes(
+      notes,
+      (index) => index + offset,
       () => 50,
       140,
-    ),
-  ).toEqual([
-    { index: 0, duration: 3600000, label: '1h', x: 0 },
-    { index: 58, duration: 3600000, label: '1h', x: 58 },
+    ).map(({ index, x }) => [index, x]);
+  expect(place([note(0), note(30), note(58)])).toEqual([
+    [0, 0],
+    [58, 58],
   ]);
-  expect(
-    idleLabels(
-      cuts,
-      (index) => index - 100,
-      () => 50,
-      140,
-    ),
-  ).toEqual([]);
+  expect(place([note(0), note(130)])).toEqual([
+    [0, 0],
+    [130, 90],
+  ]);
+  expect(place([note(0), note(30, true)])).toEqual([[30, 30]]);
+  expect(place([note(0), note(90)], -200)).toEqual([]);
 });
 
-it('draws pane labels, axis corner, separated idle row, total, and cross-pane compactions', () => {
-  const model = buildModel(long as LanesResponse);
+it('labels the pause before a cache break instead of the idle cut', () => {
+  const model = lanesModel([
+    {
+      id: 'root',
+      calls: [
+        { minute: 0 },
+        { minute: 60 },
+        {
+          minute: 120,
+          cacheBreak: { rereadTokens: 50_000, pauseMs: 3_600_000, modelChanged: false },
+        },
+        { minute: 121, cacheBreak: { rereadTokens: 50_000, pauseMs: 9_000, modelChanged: false } },
+      ],
+    },
+  ]);
+  expect(axisNotes(model.cols, true)).toEqual([
+    { index: 1, label: '// 1h 0m', cacheBreak: false },
+    { index: 2, label: '1h 0m pause', cacheBreak: true },
+  ]);
+  expect(axisNotes(model.cols, false).map((note) => note.index)).toEqual([2]);
+});
+
+it('fits the context scale to the peak, except when the threshold is on', () => {
+  expect([null, 5, 17, 23, 45, 63, 90].map((peak) => contextScale(peak, false))).toEqual([
+    100, 20, 40, 40, 60, 80, 100,
+  ]);
+  expect(contextScale(5, true)).toBe(100);
+});
+
+function recordingContext() {
   const ctx = {
     canvas: { width: 0, height: 0, style: {} },
     measureText: (text: string) => ({ width: text.length * 6 }),
   } as unknown as CanvasRenderingContext2D;
+  const strokes: unknown[] = [];
+  const fills: { style: unknown; rect: number[] }[] = [];
   for (const method of [
     'save',
     'restore',
@@ -130,8 +161,6 @@ it('draws pane labels, axis corner, separated idle row, total, and cross-pane co
     'clip',
     'setTransform',
     'setLineDash',
-    'fillRect',
-    'strokeRect',
     'fillText',
     'moveTo',
     'lineTo',
@@ -140,32 +169,106 @@ it('draws pane labels, axis corner, separated idle row, total, and cross-pane co
     'fill',
   ] as const)
     ctx[method] = vi.fn();
-  const theme = Object.fromEntries(laneTokens.map((token) => [token, token])) as LaneTheme;
+  ctx.strokeRect = vi.fn(() => strokes.push(ctx.strokeStyle));
+  ctx.fillRect = vi.fn((...rect: number[]) => fills.push({ style: ctx.fillStyle, rect }));
+  const texts = () => vi.mocked(ctx.fillText).mock.calls;
+  return { ctx, strokes, fills, texts };
+}
+const theme = Object.fromEntries(laneTokens.map((token) => [token, token])) as LaneTheme;
+
+function drawCalls(calls: Parameters<typeof lanesModel>[0][number]['calls'], span: number) {
+  const recording = recordingContext();
+  const model = lanesModel([{ id: 'root', calls }]);
+  drawFrame(
+    recording.ctx,
+    model,
+    { width: 900, height: 0, view: { start: 0, span }, scrollY: 0 },
+    {},
+    theme,
+  );
+  return {
+    ...recording,
+    labels: recording.texts().map(([text]) => text),
+    lane: recording.fills.filter(
+      ({ rect }) => (rect[0] ?? 0) >= 168 && (rect[1] ?? 0) > 26 && (rect[1] ?? 0) < 26 + 96,
+    ),
+  };
+}
+
+it('writes the action, prompt and hit rate inside a wide call', () => {
+  const { labels, lane } = drawCalls(
+    [{ minute: 0, kind: 'look', promptInput: 40_000, cachedInput: 36_000 }],
+    6,
+  );
+  expect(labels).toEqual(expect.arrayContaining(['Read / search', '40k', '90% hit']));
+  const cached = lane.find(({ style }) => style === '--lane-cached');
+  const fresh = lane.find(({ style }) => style === '--lane-uncached');
+  expect((cached?.rect[2] ?? 0) / (fresh?.rect[2] ?? 1)).toBeCloseTo(9, 0);
+});
+
+it('draws only the bar at medium zoom and only colour from afar', () => {
+  const calls = [{ minute: 0, promptInput: 40_000, cachedInput: 36_000 }];
+  const medium = drawCalls(calls, 16);
+  expect(medium.labels).not.toContain('90% hit');
+  expect(medium.lane.some(({ style }) => style === '--lane-cached')).toBe(true);
+  const far = drawCalls(calls, 60);
+  expect(far.lane.some(({ style }) => style === '--lane-cached')).toBe(false);
+});
+
+it('never invents a bar or a hit rate for an unreported prompt', () => {
+  const { labels, lane } = drawCalls([{ minute: 0, promptInput: null }], 6);
+  expect(labels.some((label) => label.includes('hit'))).toBe(false);
+  expect(lane.some(({ style }) => style === '--lane-cached' || style === '--lane-uncached')).toBe(
+    false,
+  );
+});
+
+it.each([6, 60, 1200])('outlines a cache break when %s calls are visible', (span) => {
+  const calls = Array.from({ length: Math.max(6, span) }, (_, minute) => ({ minute }));
+  const broken = calls.map((call, index) =>
+    index === 2
+      ? { ...call, cacheBreak: { rereadTokens: 1, pauseMs: null, modelChanged: false } }
+      : call,
+  );
+  expect(drawCalls(calls, span).strokes).not.toContain('--lane-cache-break');
+  expect(drawCalls(broken, span).strokes).toContain('--lane-cache-break');
+});
+
+it('counts a single call in the singular', () => {
+  const { labels } = drawCalls([{ minute: 0, kind: 'look', promptInput: 40_000 }], 12);
+  expect(labels.filter((label) => label === '1 call')).toHaveLength(2);
+  expect(labels).not.toContain('1 calls');
+});
+
+it('draws pane labels, axis corner, separated notes row, total, and cross-pane compactions', () => {
+  const model = buildModel(long as LanesResponse);
+  const { ctx, texts } = recordingContext();
   const zones = drawFrame(
     ctx,
     model,
-    {
-      width: 900,
-      height: 600,
-      view: { start: 0, span: model.callCount },
-      scrollY: 0,
-    },
-    { selectedAgentId: 'main', overview: prepareOverview(model, 732) },
+    { width: 900, height: 600, view: { start: 0, span: model.callCount }, scrollY: 0 },
+    { selectedAgentId: 'main', overview: prepareOverview(model, 720) },
     theme,
   );
-  expect(ctx.fillText).toHaveBeenCalledWith('model call', 8, 7);
-  expect(ctx.fillText).toHaveBeenCalledWith('Context %', 8, zones.context.y + 12);
-  expect(ctx.fillText).toHaveBeenCalledWith('main highlighted', 8, zones.context.y + 27);
-  for (const label of ['100', '50', '0']) {
-    expect(vi.mocked(ctx.fillText).mock.calls.some(([text]) => text === label)).toBe(true);
-  }
-  expect(vi.mocked(ctx.fillText).mock.calls.some(([text]) => text === '1,192 calls')).toBe(true);
+  const labels = texts().map(([text]) => text);
+  expect(ctx.fillText).toHaveBeenCalledWith('Model call', 8, 7);
+  expect(ctx.fillText).toHaveBeenCalledWith('Context used', 8, zones.context.y + 12);
+  expect(labels).toContain(`peak ${Math.round(model.peakContextPercent ?? 0)}%`);
+  expect(labels).toContain('main highlighted');
+  expect(labels).toContain('1,192 calls');
   const positions = compactionPositions(model, zones.view, zones.axis.width);
   for (const position of positions) {
     expect(ctx.lineTo).toHaveBeenCalledWith(zones.axis.x + position.x, zones.navigator.y);
   }
   expect(ctx.fill).toHaveBeenCalledTimes(8);
-  const texts = vi.mocked(ctx.fillText).mock.calls;
-  expect(texts.filter(([text]) => text.startsWith('// ')).every(([, , y]) => y === 20)).toBe(true);
-  expect(texts.filter(([text]) => /^\d+$/.test(text)).some(([, , y]) => y === 7)).toBe(true);
+  expect(
+    texts()
+      .filter(([text]) => text.startsWith('// '))
+      .every(([, , y]) => y === 20),
+  ).toBe(true);
+  expect(
+    texts()
+      .filter(([text]) => /^\d+$/.test(text))
+      .some(([, , y]) => y === 7),
+  ).toBe(true);
 });

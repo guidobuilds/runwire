@@ -1,246 +1,125 @@
-import type { ApiSessionDetail, ApiSessionSummary, ContextMetrics } from '@runwire/core';
+import type { ApiSessionDetail } from '@runwire/core';
 import { Link } from '@tanstack/react-router';
+import { ChevronRightIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { HarnessIdentity } from '@/components/harness-identity';
+import { HarnessIcon } from '@/components/harness-identity';
 import { RelativeDate } from '@/components/relative-date';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSessionProfileContext } from '@/queries/session-profile';
-import {
-  FIELD_LABELS,
-  formatCompact,
-  formatCurrency,
-  formatDuration,
-  TOKEN_FIELDS,
-} from './format';
-import { ModelUsage } from './model-usage';
+import { formatMinutes, readableAgent } from './format';
 
 export type HeaderProps = {
   session: ApiSessionDetail;
   refresh?: number;
 };
 
-const DEFINITION_SKELETON_KEYS = [
-  'harness',
-  'project',
-  'started',
-  'ended',
-  'duration',
-  'cost',
-] as const;
+const LINK_CLASS = 'underline underline-offset-4 hover:text-foreground';
 
-function SessionRefLink({ session }: { session: ApiSessionSummary }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Link
-      className="font-medium text-primary underline-offset-4 hover:underline"
-      params={{ id: session.id }}
-      to="/sessions/$id"
-    >
-      {session.name}
-    </Link>
+    <div className="flex items-center gap-1.5">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="flex items-center gap-1.5 font-medium">{children}</dd>
+    </div>
   );
 }
 
-function DefinitionField({
-  label,
-  value,
-  hint,
+function SessionTime({
+  activeMs,
+  elapsedMs,
 }: {
-  label: string;
-  value: ReactNode;
-  hint?: string;
+  activeMs: number | null;
+  elapsedMs: number | null;
 }) {
+  if (activeMs === null) return <>—</>;
   return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-medium text-sm">
-        {hint ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span className="cursor-help underline decoration-dotted underline-offset-4" />
-              }
-            >
-              {value}
-            </TooltipTrigger>
-            <TooltipContent>{hint}</TooltipContent>
-          </Tooltip>
-        ) : (
-          value
-        )}
-      </dd>
-    </div>
-  );
-}
-
-function TokenFieldStack({ session }: { session: ApiSessionDetail }) {
-  const hasChildren = session.children.length > 0;
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-      {TOKEN_FIELDS.map((field) => (
-        <div className="border-primary/50 border-l-2 pl-2" key={field}>
-          <p className="text-muted-foreground text-xs">{FIELD_LABELS[field]}</p>
-          {hasChildren ? (
-            <div className="flex flex-col">
-              <span className="font-mono text-sm tabular-nums">
-                {formatCompact(session.tokensInclusive[field])}
-              </span>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                own {formatCompact(session.tokensOwn[field])}
-              </span>
-            </div>
-          ) : (
-            <span className="font-mono text-sm tabular-nums">
-              {formatCompact(session.tokensOwn[field])}
-            </span>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const COUNT_FORMATTER = new Intl.NumberFormat();
-const PERCENT_FORMATTER = new Intl.NumberFormat(undefined, {
-  style: 'percent',
-  maximumFractionDigits: 0,
-});
-
-function formatPromptMetric(value: number | null): string {
-  return value === null ? '—' : formatCompact(value);
-}
-
-function formatCacheShare(value: number | null): string {
-  return value === null ? '—' : PERCENT_FORMATTER.format(value);
-}
-
-type ContextField = { label: string; read: (metrics: ContextMetrics) => string };
-
-const CONTEXT_FIELDS: readonly ContextField[] = [
-  { label: 'Avg prompt/call', read: (metrics) => formatPromptMetric(metrics.avgPromptInput) },
-  { label: 'P95 prompt/call', read: (metrics) => formatPromptMetric(metrics.p95PromptInput) },
-  { label: 'Peak prompt/call', read: (metrics) => formatPromptMetric(metrics.peakPromptInput) },
-  { label: 'Cache read share', read: (metrics) => formatCacheShare(metrics.cacheReadShare) },
-  { label: 'Observed calls', read: (metrics) => COUNT_FORMATTER.format(metrics.observedCalls) },
-];
-
-function ContextPressure({ sessionId, refresh }: { sessionId: string; refresh: number }) {
-  const query = useSessionProfileContext(sessionId, { refresh });
-
-  if (query.isLoading) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {CONTEXT_FIELDS.map((field) => (
-          <Skeleton className="h-9 w-full" key={field.label} />
-        ))}
-      </div>
-    );
-  }
-
-  if (query.isError) {
-    return (
-      <div className="flex items-center gap-3 text-sm">
-        <p className="text-muted-foreground">Context metrics unavailable</p>
-        <Button onClick={() => void query.refetch()} size="sm" type="button" variant="outline">
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  const data = query.data;
-  if (!data) return null;
-  const showOwn = data.descendants.length > 0;
-
-  return (
-    <div className="flex flex-col gap-3">
-      <h3 className="font-medium text-sm">Context pressure</h3>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {CONTEXT_FIELDS.map((field) => (
-          <div className="border-primary/50 border-l-2 pl-2" key={field.label}>
-            <p className="text-muted-foreground text-xs">{field.label}</p>
-            {showOwn ? (
-              <div className="flex flex-col">
-                <span className="font-mono text-sm tabular-nums">{field.read(data.tree)}</span>
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  own {field.read(data.own)}
-                </span>
-              </div>
-            ) : (
-              <span className="font-mono text-sm tabular-nums">{field.read(data.tree)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
+    <span>
+      {formatMinutes(activeMs)} active
+      <span className="font-normal text-muted-foreground">
+        {' '}
+        · {formatMinutes(elapsedMs)} elapsed
+      </span>
+    </span>
   );
 }
 
 export function Header({ session, refresh = 0 }: HeaderProps) {
+  const context = useSessionProfileContext(session.id, { refresh });
+  const ancestors = context.data?.lineage?.ancestors ?? [];
+  const heading =
+    session.title === null && session.agentType !== null
+      ? readableAgent(session.agentType)
+      : session.name;
   const showTitle = session.title !== null && session.title !== session.name;
-
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2 className="font-semibold text-lg">{session.name}</h2>
-        </CardTitle>
-        {showTitle ? <CardDescription>{session.title}</CardDescription> : null}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <DefinitionField
-            label="Harness"
-            value={<HarnessIdentity harness={session.harness} showId />}
-          />
-          <DefinitionField
-            hint={session.project?.key}
-            label="Project"
-            value={session.project ? session.project.name : 'no project'}
-          />
-          <DefinitionField label="Started" value={<RelativeDate value={session.startedAt} />} />
-          <DefinitionField label="Ended" value={<RelativeDate value={session.endedAt} />} />
-          <DefinitionField label="Duration" value={formatDuration(session.durationMs)} />
-          <DefinitionField label="Cost" value={formatCurrency(session.costUsd)} />
-        </dl>
-
-        <TokenFieldStack session={session} />
-
-        <ContextPressure refresh={refresh} sessionId={session.id} />
-
-        <ModelUsage refresh={refresh} sessionId={session.id} />
-
-        {session.parent ? (
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-sm">Parent session</span>
-            <SessionRefLink session={session.parent} />
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+    <header className="flex flex-col gap-2">
+      {ancestors.length > 0 ? (
+        <nav aria-label="Parent sessions">
+          <ol className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+            {ancestors.map((ancestor) => (
+              <li className="flex items-center gap-2" key={ancestor.id}>
+                <Link
+                  className={LINK_CLASS}
+                  params={{ id: ancestor.id }}
+                  search={{}}
+                  to="/sessions/$id"
+                >
+                  {ancestor.name}
+                </Link>
+                <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+              </li>
+            ))}
+            <li aria-current="page">{heading}</li>
+          </ol>
+        </nav>
+      ) : null}
+      <h1 className="text-balance font-semibold text-2xl tracking-tight">{heading}</h1>
+      {showTitle ? <p className="text-muted-foreground text-sm">{session.title}</p> : null}
+      <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <Fact label="Harness">
+          <HarnessIcon id={session.harness.id} />
+          {session.harness.displayName}
+        </Fact>
+        <Fact label="Project">
+          {session.project ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="cursor-help underline decoration-dotted underline-offset-4" />
+                }
+              >
+                {session.project.name}
+              </TooltipTrigger>
+              <TooltipContent>{session.project.key}</TooltipContent>
+            </Tooltip>
+          ) : (
+            'no project'
+          )}
+        </Fact>
+        <Fact label="Started">
+          <RelativeDate value={session.startedAt} />
+        </Fact>
+        <Fact label="Time">
+          {context.isPending ? (
+            <Skeleton className="h-4 w-32" />
+          ) : (
+            <SessionTime
+              activeMs={context.data?.activeMs ?? null}
+              elapsedMs={context.data?.elapsedMs ?? null}
+            />
+          )}
+        </Fact>
+      </dl>
+    </header>
   );
 }
 
 export function HeaderSkeleton() {
   return (
-    <Card>
-      <CardHeader>
-        <Skeleton className="h-6 w-48" />
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {DEFINITION_SKELETON_KEYS.map((key) => (
-            <Skeleton className="h-9 w-full" key={key} />
-          ))}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {TOKEN_FIELDS.map((field) => (
-            <Skeleton className="h-9 w-full" key={field} />
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-8 w-80 max-w-full" />
+      <Skeleton className="h-4 w-96 max-w-full" />
+    </div>
   );
 }

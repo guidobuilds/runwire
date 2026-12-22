@@ -20,3 +20,12 @@ it('lists all seven kinds and three tiers using renderer tokens and live bucket 
   rerender(<Legend bucketSize={1} />);
   expect(screen.getByText('1 column = 1 call', { exact: true })).toBeInTheDocument();
 });
+
+it('explains the prompt bar only at the zoom level that draws it', () => {
+  const { rerender } = render(<Legend bucketSize={1} detail="color" />);
+  expect(screen.getByText('Cache break')).toBeInTheDocument();
+  expect(screen.getByText('Failure')).toBeInTheDocument();
+  expect(screen.queryByText('From cache / new')).not.toBeInTheDocument();
+  rerender(<Legend bucketSize={1} detail="bar" />);
+  expect(screen.getByText('From cache / new')).toBeInTheDocument();
+});

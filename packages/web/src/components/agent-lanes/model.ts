@@ -1,4 +1,11 @@
-import type { LaneAgent, LaneCallKind, LaneEvent, LaneModel, LanesResponse } from '@runwire/core';
+import type {
+  LaneAgent,
+  LaneCacheBreak,
+  LaneCallKind,
+  LaneEvent,
+  LaneModel,
+  LanesResponse,
+} from '@runwire/core';
 
 export type LaneColumn = {
   index: number;
@@ -12,7 +19,12 @@ export type LaneColumn = {
   contextWindow: number | null;
   contextPercent: number | null;
   promptInput: number | null;
+  uncachedInput: number | null;
+  cachedInput: number | null;
+  cacheWrite: number | null;
   output: number | null;
+  reasoningOutput: number | null;
+  cacheBreak: LaneCacheBreak | null;
   kind: LaneCallKind;
   tools: number;
   mechanical: boolean;
@@ -24,6 +36,8 @@ export type LaneColumn = {
 export type ModelAgent = Omit<LaneAgent, 'calls'> & {
   label: string;
   detail: string;
+  primaryModel: string | null;
+  largestPrompt: number | null;
   cols: LaneColumn[];
 };
 export type LaneModelData = {
@@ -34,7 +48,14 @@ export type LaneModelData = {
   children: Map<string, string[]>;
   callCount: number;
   excludedNullAtCount: number;
+  peakContextPercent: number | null;
 };
+
+function mostUsedModel(cols: readonly LaneColumn[]): string | null {
+  const counts = new Map<string, number>();
+  for (const { model } of cols) if (model) counts.set(model, (counts.get(model) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
 
 export function buildModel(response: LanesResponse): LaneModelData {
   const cols: LaneColumn[] = [];
@@ -70,7 +91,12 @@ export function buildModel(response: LanesResponse): LaneModelData {
         promptInput,
         contextPercent:
           contextWindow && promptInput !== null ? (promptInput / contextWindow) * 100 : null,
+        uncachedInput: calls.uncachedInput[local] ?? null,
+        cachedInput: calls.cachedInput[local] ?? null,
+        cacheWrite: calls.cacheWrite[local] ?? null,
         output: calls.output[local] ?? null,
+        reasoningOutput: calls.reasoningOutput[local] ?? null,
+        cacheBreak: calls.cacheBreak[local] ?? null,
         kind: calls.kind[local] ?? 'reply',
         tools: calls.tools[local] ?? 0,
         mechanical: calls.mechanical[local] ?? false,
@@ -96,6 +122,12 @@ export function buildModel(response: LanesResponse): LaneModelData {
       ...agent,
       label,
       detail: `${agent.agentType ?? 'Agent'} · ${agentCols.length} calls`,
+      primaryModel: mostUsedModel(agentCols),
+      largestPrompt: agentCols.reduce<number | null>(
+        (largest, { promptInput }) =>
+          promptInput === null ? largest : Math.max(largest ?? 0, promptInput),
+        null,
+      ),
       cols: agentCols,
     };
   });
@@ -122,5 +154,10 @@ export function buildModel(response: LanesResponse): LaneModelData {
     children,
     callCount: cols.length,
     excludedNullAtCount: response.excludedNullAtCount,
+    peakContextPercent: cols.reduce<number | null>(
+      (peak, { contextPercent }) =>
+        contextPercent === null ? peak : Math.max(peak ?? 0, contextPercent),
+      null,
+    ),
   };
 }

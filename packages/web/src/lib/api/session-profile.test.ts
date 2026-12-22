@@ -14,7 +14,10 @@ const signalsResponse = {
   scope: 'tree',
   compactions: { auto: 2, manual: 1, unknown: 0 },
   modelChanges: 1,
-  toolCalls: { total: 5, mcp: 2 },
+  cacheBreaks: [
+    { sessionId: 'root', seq: 4, rereadTokens: 900, pauseMs: null, modelChanged: true },
+  ],
+  toolCalls: { total: 5, mcp: 2, failed: 1 },
   mcpServers: ['plugin_engram_engram'],
   skillCalls: 1,
   skillNames: ['skill-doctor'],
@@ -112,17 +115,29 @@ const mergedEventsResponse = {
 
 const modelsResponse = {
   sessionId: 'root',
-  session: {
-    outputTokens: 700,
-    models: [
-      { model: 'claude-sonnet-5', outputTokens: 700, share: 1 },
-      { model: 'claude-haiku-4', outputTokens: 0, share: 0 },
-    ],
-  },
-  descendants: {
-    outputTokens: 300,
-    models: [{ model: 'claude-opus-4', outputTokens: 300, share: 1 }],
-  },
+  outputTokens: 1000,
+  models: [
+    {
+      model: 'claude-sonnet-5',
+      calls: 3,
+      inputTokens: 4000,
+      cacheReadShare: 0.5,
+      outputTokens: 700,
+      share: 0.7,
+      usedBySession: true,
+      subagentCount: 0,
+    },
+    {
+      model: 'claude-opus-4',
+      calls: 1,
+      inputTokens: null,
+      cacheReadShare: null,
+      outputTokens: 300,
+      share: 0.3,
+      usedBySession: false,
+      subagentCount: 1,
+    },
+  ],
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -162,7 +177,13 @@ describe('session profile API', () => {
       '/api/sessions/root/profile/signals?scope=tree',
       expect.any(Object),
     );
-    expect(result).toMatchObject({ view: 'signals', sessionId: 'root', modelChanges: 1 });
+    expect(result).toMatchObject({
+      view: 'signals',
+      sessionId: 'root',
+      modelChanges: 1,
+      cacheBreaks: signalsResponse.cacheBreaks,
+      toolCalls: signalsResponse.toolCalls,
+    });
   });
 
   it('rejects a malformed signals response', async () => {
@@ -373,21 +394,7 @@ describe('session profile API', () => {
       vi.fn().mockResolvedValue(new Response(JSON.stringify(modelsResponse), { status: 200 })),
     );
     const result = await fetchSessionProfileModels('root');
-    expect(result).toEqual({
-      view: 'models',
-      sessionId: 'root',
-      session: {
-        outputTokens: 700,
-        models: [
-          { model: 'claude-sonnet-5', outputTokens: 700, share: 1 },
-          { model: 'claude-haiku-4', outputTokens: 0, share: 0 },
-        ],
-      },
-      descendants: {
-        outputTokens: 300,
-        models: [{ model: 'claude-opus-4', outputTokens: 300, share: 1 }],
-      },
-    });
+    expect(result).toEqual({ view: 'models', ...modelsResponse });
   });
 
   it('rejects a models entry missing a numeric share', async () => {
@@ -397,10 +404,7 @@ describe('session profile API', () => {
         new Response(
           JSON.stringify({
             ...modelsResponse,
-            session: {
-              outputTokens: 700,
-              models: [{ model: 'claude-sonnet-5', outputTokens: 700 }],
-            },
+            models: [{ ...modelsResponse.models[0], share: undefined }],
           }),
           { status: 200 },
         ),
@@ -421,11 +425,11 @@ describe('session profile API', () => {
     await expect(fetchSessionProfileModels('root')).rejects.toBeInstanceOf(TypeError);
   });
 
-  it('rejects a models group without numeric outputTokens', async () => {
+  it('rejects a models response without numeric outputTokens', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ...modelsResponse, descendants: { models: [] } }), {
+        new Response(JSON.stringify({ ...modelsResponse, outputTokens: null }), {
           status: 200,
         }),
       ),
@@ -433,23 +437,50 @@ describe('session profile API', () => {
     await expect(fetchSessionProfileModels('root')).rejects.toBeInstanceOf(TypeError);
   });
 
+  const reportedMetrics = {
+    calls: 3,
+    observedCalls: 2,
+    promptInput: 300,
+    avgPromptInput: 150,
+    p95PromptInput: 200,
+    peakPromptInput: 200,
+    cacheReadShare: 0.25,
+    uncachedInput: 200,
+    cachedInput: 75,
+    cacheWrite: 25,
+    output: 40,
+    reasoningOutput: 10,
+  };
+  const unreportedMetrics = {
+    calls: 3,
+    observedCalls: 0,
+    promptInput: null,
+    avgPromptInput: null,
+    p95PromptInput: null,
+    peakPromptInput: null,
+    cacheReadShare: null,
+    uncachedInput: null,
+    cachedInput: null,
+    cacheWrite: null,
+    output: null,
+    reasoningOutput: null,
+  };
+  const usage = {
+    metrics: reportedMetrics,
+    cost: { costUsd: 0.12, reportedSessions: 1, totalSessions: 2 },
+  };
   const contextResponse = {
     sessionId: 'root',
-    own: {
-      observedCalls: 2,
-      promptInput: 300,
-      avgPromptInput: 150,
-      p95PromptInput: 200,
-      peakPromptInput: 200,
-      cacheReadShare: 0.25,
-    },
-    tree: {
-      observedCalls: 3,
-      promptInput: 400,
-      avgPromptInput: 400 / 3,
-      p95PromptInput: 200,
-      peakPromptInput: 200,
-      cacheReadShare: 0.1,
+    own: usage,
+    subagents: usage,
+    tree: usage,
+    activeMs: 60_000,
+    elapsedMs: 120_000,
+    lineage: {
+      ancestors: [{ id: 'parent', name: 'Parent', agentType: null }],
+      launchedBy: { sessionId: 'parent', seq: 7, at: null },
+      outputShare: 0.5,
+      notFromCacheShare: null,
     },
     descendants: [
       {
@@ -458,17 +489,10 @@ describe('session profile API', () => {
         relativeDepth: 1,
         agentType: 'worker',
         startedAt: '2026-09-01T10:05:00.000Z',
-        durationMs: 600000,
+        activeMs: 600_000,
         modelPrimary: 'claude-sonnet-5',
         costUsd: 0.12,
-        metrics: {
-          observedCalls: 1,
-          promptInput: 100,
-          avgPromptInput: 100,
-          p95PromptInput: 100,
-          peakPromptInput: 100,
-          cacheReadShare: null,
-        },
+        metrics: reportedMetrics,
       },
     ],
   };
@@ -495,27 +519,26 @@ describe('session profile API', () => {
     expect(result).toEqual({ view: 'context', ...contextResponse });
   });
 
-  it('preserves null metrics and null descendant metadata', async () => {
-    const nullMetrics = {
-      observedCalls: 0,
-      promptInput: null,
-      avgPromptInput: null,
-      p95PromptInput: null,
-      peakPromptInput: null,
-      cacheReadShare: null,
+  it('preserves null metrics, lineage and descendant metadata', async () => {
+    const unreported = {
+      metrics: unreportedMetrics,
+      cost: { costUsd: null, reportedSessions: 0, totalSessions: 1 },
     };
     const body = {
       ...contextResponse,
-      own: nullMetrics,
-      tree: nullMetrics,
+      own: unreported,
+      tree: unreported,
+      activeMs: null,
+      elapsedMs: null,
+      lineage: null,
       descendants: [
         {
           ...contextResponse.descendants[0],
           agentType: null,
-          durationMs: null,
+          activeMs: null,
           modelPrimary: null,
           costUsd: null,
-          metrics: nullMetrics,
+          metrics: unreportedMetrics,
         },
       ],
     };
@@ -523,15 +546,7 @@ describe('session profile API', () => {
       'fetch',
       vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 })),
     );
-    const result = await fetchSessionProfileContext('root');
-    expect(result.own).toEqual(nullMetrics);
-    expect(result.descendants[0]).toMatchObject({
-      agentType: null,
-      durationMs: null,
-      modelPrimary: null,
-      costUsd: null,
-      metrics: nullMetrics,
-    });
+    expect(await fetchSessionProfileContext('root')).toEqual({ view: 'context', ...body });
   });
 
   it('rejects a context response with a non-nullable metric', async () => {
@@ -541,7 +556,7 @@ describe('session profile API', () => {
         new Response(
           JSON.stringify({
             ...contextResponse,
-            own: { ...contextResponse.own, peakPromptInput: 'x' },
+            own: { ...usage, metrics: { ...reportedMetrics, peakPromptInput: 'x' } },
           }),
           { status: 200 },
         ),

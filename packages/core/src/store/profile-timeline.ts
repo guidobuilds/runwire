@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { promptTokens } from './call-facts';
 import { profileScopeCte, profileScopeParams, readProfileScopeNodes } from './profile-scope';
 import { readProfileSpawns } from './profile-spawns';
 import {
@@ -7,6 +8,7 @@ import {
   PROFILE_TOKEN_FIELDS,
   type SpawnMarker,
   type TimeDomain,
+  type TimelineField,
   type TimelinePoint,
   type TimelineQuery,
   type TimelineResponse,
@@ -131,9 +133,13 @@ function domain(calls: readonly TimedCallRow[]): TimeDomain {
   return { start: first.at, end: last.at };
 }
 
+function fieldValue(call: TokenRow, field: TimelineField): number | null {
+  return field === 'promptInput' ? promptTokens(call) : call[columns[field]];
+}
+
 function points(
   calls: readonly TimedCallRow[],
-  field: TokenField,
+  field: TimelineField,
   series: readonly UsageSeries[],
   visible: ReadonlySet<string>,
 ): readonly TimelinePoint[] {
@@ -157,7 +163,7 @@ function points(
       if (index === undefined) continue;
       appeared[index] = true;
       bucketCalls[index] = (bucketCalls[index] ?? 0) + 1;
-      const value = call[columns[field]];
+      const value = fieldValue(call, field);
       if (value !== null) {
         bucketObserved[index] = true;
         delta[index] = (delta[index] ?? 0) + value;

@@ -30,141 +30,75 @@ function call(
   seq: number,
   model: string | null,
   output: number | null,
+  [uncached, cached]: readonly [number | null, number | null] = [null, null],
 ): void {
-  db.run('INSERT INTO steps (session_id, seq, kind, model_id, output) VALUES (?, ?, ?, ?, ?)', [
-    sessionId,
-    seq,
-    'call',
-    model === null ? null : modelId(db, model),
-    output,
-  ]);
+  db.run(
+    'INSERT INTO steps (session_id, seq, kind, model_id, output, uncached_input, cached_input) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [sessionId, seq, 'call', model === null ? null : modelId(db, model), output, uncached, cached],
+  );
 }
 
 describe('readProfileModels', () => {
-  test('computes exact output-token shares for the own group', () => {
+  test('lists every model of the tree with who used it', () => {
     const { db } = openStore(':memory:');
     seed(db);
     session(db, 'root');
-    call(db, 'root', 0, 'model-a', 700);
-    call(db, 'root', 1, 'model-b', 300);
+    session(db, 'child', 'root');
+    session(db, 'grand', 'child');
+    call(db, 'root', 0, 'shared', 500, [20, 80]);
+    call(db, 'child', 0, 'shared', 100, [100, 0]);
+    call(db, 'child', 1, 'small', 300);
+    call(db, 'grand', 0, 'small', 50);
+    call(db, 'grand', 1, null, 50);
 
-    const res = readProfileModels(db, 'root');
-    expect(res).not.toBeNull();
-    expect(res!.sessionId).toBe('root');
-    expect(res!.session.outputTokens).toBe(1000);
-    expect(res!.session.models).toEqual([
-      { model: 'model-a', outputTokens: 700, share: 0.7 },
-      { model: 'model-b', outputTokens: 300, share: 0.3 },
+    const res = readProfileModels(db, 'root')!;
+    expect(res.outputTokens).toBe(1000);
+    expect(res.models).toEqual([
+      {
+        model: 'shared',
+        calls: 2,
+        inputTokens: 200,
+        cacheReadShare: 0.4,
+        outputTokens: 600,
+        share: 0.6,
+        usedBySession: true,
+        subagentCount: 1,
+      },
+      {
+        model: 'small',
+        calls: 2,
+        inputTokens: null,
+        cacheReadShare: null,
+        outputTokens: 350,
+        share: 0.35,
+        usedBySession: false,
+        subagentCount: 2,
+      },
+      {
+        model: 'unknown',
+        calls: 1,
+        inputTokens: null,
+        cacheReadShare: null,
+        outputTokens: 50,
+        share: 0.05,
+        usedBySession: false,
+        subagentCount: 1,
+      },
     ]);
-    expect(res!.descendants).toEqual({ outputTokens: 0, models: [] });
-
     db.close();
   });
 
-  test('caps at top-7 named entries plus a single other bucket on a 9-model fixture', () => {
+  test('ignores calls that report no tokens', () => {
     const { db } = openStore(':memory:');
     seed(db);
     session(db, 'root');
-    for (let i = 0; i < 9; i += 1) {
-      call(db, 'root', i, `model-${i}`, (9 - i) * 10);
-    }
-
-    const res = readProfileModels(db, 'root')!;
-    expect(res.session.outputTokens).toBe(450);
-    expect(res.session.models).toHaveLength(8);
-    expect(res.session.models.map((m) => m.model)).toEqual([
-      'model-0',
-      'model-1',
-      'model-2',
-      'model-3',
-      'model-4',
-      'model-5',
-      'model-6',
-      'other',
-    ]);
-    expect(res.session.models.at(-1)).toEqual({
-      model: 'other',
-      outputTokens: 30,
-      share: 30 / 450,
+    call(db, 'root', 0, 'model-a', 0, [0, 0]);
+    call(db, 'root', 1, 'model-b', null);
+    expect(readProfileModels(db, 'root')).toEqual({
+      sessionId: 'root',
+      outputTokens: 0,
+      models: [],
     });
-
-    db.close();
-  });
-
-  test('descendants exclude the session own steps and reach grandchildren', () => {
-    const { db } = openStore(':memory:');
-    seed(db);
-    session(db, 'root');
-    session(db, 'root/child', 'root');
-    session(db, 'root/child/grand', 'root/child');
-    call(db, 'root', 0, 'model-own', 500);
-    call(db, 'root/child', 0, 'model-own', 25);
-    call(db, 'root/child', 1, 'model-child', 100);
-    call(db, 'root/child/grand', 0, 'model-grand', 50);
-
-    const res = readProfileModels(db, 'root')!;
-    expect(res.session).toEqual({
-      outputTokens: 500,
-      models: [{ model: 'model-own', outputTokens: 500, share: 1 }],
-    });
-    expect(res.descendants.outputTokens).toBe(175);
-    expect(res.descendants.models).toEqual([
-      { model: 'model-child', outputTokens: 100, share: 100 / 175 },
-      { model: 'model-grand', outputTokens: 50, share: 50 / 175 },
-      { model: 'model-own', outputTokens: 25, share: 25 / 175 },
-    ]);
-
-    db.close();
-  });
-
-  test('excludes NULL-model steps from numerator and denominator', () => {
-    const { db } = openStore(':memory:');
-    seed(db);
-    session(db, 'root');
-    call(db, 'root', 0, 'model-a', 100);
-    call(db, 'root', 1, null, 999);
-
-    const res = readProfileModels(db, 'root')!;
-    expect(res.session.outputTokens).toBe(100);
-    expect(res.session.models).toEqual([{ model: 'model-a', outputTokens: 100, share: 1 }]);
-
-    db.close();
-  });
-
-  test('lists a 0-output named model within the top 7 with share 0', () => {
-    const { db } = openStore(':memory:');
-    seed(db);
-    session(db, 'root');
-    call(db, 'root', 0, 'model-a', 100);
-    call(db, 'root', 1, 'model-b', 0);
-    call(db, 'root', 2, 'model-c', null);
-
-    const res = readProfileModels(db, 'root')!;
-    expect(res.session.outputTokens).toBe(100);
-    expect(res.session.models).toEqual([
-      { model: 'model-a', outputTokens: 100, share: 1 },
-      { model: 'model-b', outputTokens: 0, share: 0 },
-      { model: 'model-c', outputTokens: 0, share: 0 },
-    ]);
-
-    db.close();
-  });
-
-  test("folds literal 'unknown'/'other' model names into a single other entry", () => {
-    const { db } = openStore(':memory:');
-    seed(db);
-    session(db, 'root');
-    call(db, 'root', 0, 'model-a', 100);
-    call(db, 'root', 1, 'unknown', 40);
-    call(db, 'root', 2, 'other', 10);
-
-    const res = readProfileModels(db, 'root')!;
-    expect(res.session.outputTokens).toBe(150);
-    expect(res.session.models).toEqual([
-      { model: 'model-a', outputTokens: 100, share: 100 / 150 },
-      { model: 'other', outputTokens: 50, share: 50 / 150 },
-    ]);
-
     db.close();
   });
 

@@ -10,7 +10,6 @@ import { ChevronDownIcon, CircleDotIcon, ListFilterIcon, SearchIcon, XIcon } fro
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,8 +41,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 import { useSessionProfileMergedEvents } from '@/queries/session-profile';
-import { formatNumber, formatTime, readableAgent, readableModel } from './format';
+import {
+  formatNumber,
+  formatRate,
+  formatTime,
+  formatTokens,
+  readableAgent,
+  readableModel,
+} from './format';
 
 const EM_DASH = '—';
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200] as const;
@@ -56,6 +63,7 @@ export type EventsTableProps = {
   initialStatus?: EventStatus;
   initialPage?: number;
   pageSize?: number;
+  labels?: ReadonlyMap<string, string>;
   refresh?: number;
 };
 
@@ -122,6 +130,33 @@ function agentLabel(sessionId: string): string {
 function agentCell(sessionId: string, agentTypeById: Map<string, string | null>): string {
   const agentType = agentTypeById.get(sessionId);
   return agentType == null || agentType === '' ? agentLabel(sessionId) : readableAgent(agentType);
+}
+
+function callTokens(event: Event) {
+  if (event.kind !== 'call') return { prompt: '', hitRate: '', notFromCache: '', output: '' };
+  const { inputTokens, cachedInputTokens, outputTokens } = event;
+  return {
+    prompt: formatTokens(inputTokens),
+    hitRate: formatRate(inputTokens ? (cachedInputTokens ?? 0) / inputTokens : null),
+    notFromCache: formatTokens(
+      inputTokens === null ? null : inputTokens - (cachedInputTokens ?? 0),
+    ),
+    output: formatTokens(outputTokens),
+  };
+}
+
+const TOKEN_COLUMNS = [
+  { label: 'Prompt', key: 'prompt' },
+  { label: 'Hit rate', key: 'hitRate' },
+  { label: 'Not from cache', key: 'notFromCache' },
+  { label: 'Output', key: 'output' },
+] as const;
+
+function StatusCell({ event }: { event: Event }) {
+  if (event.error) return <Badge variant="destructive">Error</Badge>;
+  if (event.kind === 'call' && event.cacheBreak)
+    return <span className="text-(--lane-cache-break) text-xs">Cache break</span>;
+  return <span className="text-muted-foreground text-xs">OK</span>;
 }
 
 function modelCell(event: Event): string {
@@ -208,6 +243,7 @@ export function EventsTable({
   initialStatus,
   initialPage = 1,
   pageSize: initialPageSize = 10,
+  labels,
   refresh = 0,
 }: EventsTableProps) {
   const [sort, setSort] = useState<EventSortField>(initialSort);
@@ -249,267 +285,263 @@ export function EventsTable({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2 className="font-semibold text-lg">Events</h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full max-w-xs min-w-0">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              aria-label="Search events"
-              className="pr-8 pl-8"
-              placeholder="Search events…"
-              value={q}
-              onChange={(event) => {
-                setQ(event.target.value);
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full max-w-xs min-w-0">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search events"
+            className="pr-8 pl-8"
+            placeholder="Search events…"
+            value={q}
+            onChange={(event) => {
+              setQ(event.target.value);
+              setPage(1);
+            }}
+          />
+          {q ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setQ('');
                 setPage(1);
               }}
-            />
-            {q ? (
-              <button
-                type="button"
-                aria-label="Clear search"
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
-                onClick={() => {
-                  setQ('');
+            >
+              <XIcon className="size-4" />
+            </button>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button aria-label="Event kind" size="sm" variant="outline" />}
+            >
+              <ListFilterIcon data-icon="inline-start" />
+              Kind
+              {kind === 'all' ? (
+                <ChevronDownIcon data-icon="inline-end" />
+              ) : (
+                <Badge variant="secondary">{KIND_LABELS[kind]}</Badge>
+              )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuRadioGroup
+                onValueChange={(value) => {
+                  setKind(value as EventKind | 'all');
                   setPage(1);
                 }}
+                value={kind}
               >
-                <XIcon className="size-4" />
-              </button>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button aria-label="Event kind" size="sm" variant="outline" />}
+                <DropdownMenuRadioItem closeOnClick value="all">
+                  All kinds
+                </DropdownMenuRadioItem>
+                {EVENT_KINDS.map((item) => (
+                  <DropdownMenuRadioItem closeOnClick key={item} value={item}>
+                    {KIND_LABELS[item]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button aria-label="Event status" size="sm" variant="outline" />}
+            >
+              <CircleDotIcon data-icon="inline-start" />
+              Status
+              {status === 'all' ? (
+                <ChevronDownIcon data-icon="inline-end" />
+              ) : (
+                <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>
+              )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuRadioGroup
+                onValueChange={(value) => {
+                  setStatus(value as EventStatus | 'all');
+                  setPage(1);
+                }}
+                value={status}
               >
-                <ListFilterIcon data-icon="inline-start" />
-                Kind
-                {kind === 'all' ? (
-                  <ChevronDownIcon data-icon="inline-end" />
-                ) : (
-                  <Badge variant="secondary">{KIND_LABELS[kind]}</Badge>
-                )}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup
-                  onValueChange={(value) => {
-                    setKind(value as EventKind | 'all');
-                    setPage(1);
-                  }}
-                  value={kind}
-                >
-                  <DropdownMenuRadioItem closeOnClick value="all">
-                    All kinds
-                  </DropdownMenuRadioItem>
-                  {EVENT_KINDS.map((item) => (
-                    <DropdownMenuRadioItem closeOnClick key={item} value={item}>
-                      {KIND_LABELS[item]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button aria-label="Event status" size="sm" variant="outline" />}
-              >
-                <CircleDotIcon data-icon="inline-start" />
-                Status
-                {status === 'all' ? (
-                  <ChevronDownIcon data-icon="inline-end" />
-                ) : (
-                  <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>
-                )}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup
-                  onValueChange={(value) => {
-                    setStatus(value as EventStatus | 'all');
-                    setPage(1);
-                  }}
-                  value={status}
-                >
-                  <DropdownMenuRadioItem closeOnClick value="all">
-                    All statuses
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem closeOnClick value="ok">
-                    OK
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem closeOnClick value="error">
-                    Error
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+                <DropdownMenuRadioItem closeOnClick value="all">
+                  All statuses
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem closeOnClick value="ok">
+                  OK
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem closeOnClick value="error">
+                  Error
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
+      </div>
 
-        {query.isLoading ? (
-          <div className="flex flex-col gap-2">
-            {SKELETON_ROW_KEYS.map((key) => (
-              <Skeleton className="h-8 w-full" key={key} />
-            ))}
-          </div>
-        ) : null}
+      {query.isLoading ? (
+        <div className="flex flex-col gap-2">
+          {SKELETON_ROW_KEYS.map((key) => (
+            <Skeleton className="h-8 w-full" key={key} />
+          ))}
+        </div>
+      ) : null}
 
-        {query.isError ? (
-          <div
-            className="flex items-center gap-3 rounded-md border border-destructive/40 p-3 text-sm"
-            role="alert"
-          >
-            <span>Events could not be loaded.</span>
-            <Button onClick={() => void query.refetch()} size="sm" type="button" variant="outline">
-              Retry
-            </Button>
-          </div>
-        ) : null}
+      {query.isError ? (
+        <div
+          className="flex items-center gap-3 rounded-md border border-destructive/40 p-3 text-sm"
+          role="alert"
+        >
+          <span>Events could not be loaded.</span>
+          <Button onClick={() => void query.refetch()} size="sm" type="button" variant="outline">
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
-        {query.data ? (
-          <div className={query.isPlaceholderData ? 'opacity-60' : undefined}>
-            <Table>
-              <TableHeader>
+      {query.data ? (
+        <div className={query.isPlaceholderData ? 'opacity-60' : undefined}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <SortHead dir={dir} field="time" label="Time" onSort={toggleSort} sort={sort} />
+                <SortHead dir={dir} field="agent" label="Agent" onSort={toggleSort} sort={sort} />
+                <SortHead dir={dir} field="kind" label="Kind" onSort={toggleSort} sort={sort} />
+                <SortHead dir={dir} field="action" label="Action" onSort={toggleSort} sort={sort} />
+                <SortHead
+                  dir={dir}
+                  field="subject"
+                  label="Subject"
+                  onSort={toggleSort}
+                  sort={sort}
+                />
+                <SortHead dir={dir} field="model" label="Model" onSort={toggleSort} sort={sort} />
+                {TOKEN_COLUMNS.map((column) => (
+                  <TableHead className="text-right" key={column.key}>
+                    {column.label}
+                  </TableHead>
+                ))}
+                <SortHead dir={dir} field="status" label="Status" onSort={toggleSort} sort={sort} />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {query.data.items.length === 0 ? (
                 <TableRow>
-                  <SortHead dir={dir} field="time" label="Time" onSort={toggleSort} sort={sort} />
-                  <SortHead dir={dir} field="agent" label="Agent" onSort={toggleSort} sort={sort} />
-                  <SortHead dir={dir} field="kind" label="Kind" onSort={toggleSort} sort={sort} />
-                  <SortHead
-                    dir={dir}
-                    field="action"
-                    label="Action"
-                    onSort={toggleSort}
-                    sort={sort}
-                  />
-                  <SortHead
-                    dir={dir}
-                    field="subject"
-                    label="Subject"
-                    onSort={toggleSort}
-                    sort={sort}
-                  />
-                  <SortHead dir={dir} field="model" label="Model" onSort={toggleSort} sort={sort} />
-                  <SortHead
-                    dir={dir}
-                    field="status"
-                    label="Status"
-                    onSort={toggleSort}
-                    sort={sort}
-                  />
+                  <TableCell className="text-muted-foreground" colSpan={7 + TOKEN_COLUMNS.length}>
+                    No events for this filter
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {query.data.items.length === 0 ? (
-                  <TableRow>
-                    <TableCell className="text-muted-foreground" colSpan={7}>
-                      No events for this filter
+              ) : (
+                query.data.items.map((event) => (
+                  <TableRow key={`${event.sessionId}\0${event.seq}`}>
+                    <TableCell className="font-mono text-xs">{formatTime(event.at)}</TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {labels?.get(event.sessionId) ?? agentCell(event.sessionId, agentTypeById)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={KIND_BADGE_VARIANT[event.kind]}>
+                        {KIND_LABELS[event.kind]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">{ACTION_LABELS[event.action]}</TableCell>
+                    <TableCell
+                      className="max-w-xs text-muted-foreground text-xs"
+                      title={subjectTitle(event)}
+                    >
+                      <SubjectCell event={event} />
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{modelCell(event)}</TableCell>
+                    {TOKEN_COLUMNS.map((column) => (
+                      <TableCell
+                        className={cn(
+                          'text-right font-mono text-xs tabular-nums',
+                          column.key === 'hitRate' &&
+                            event.kind === 'call' &&
+                            event.cacheBreak &&
+                            'text-(--lane-cache-break)',
+                        )}
+                        key={column.key}
+                      >
+                        {callTokens(event)[column.key]}
+                      </TableCell>
+                    ))}
+                    <TableCell>
+                      <StatusCell event={event} />
                     </TableCell>
                   </TableRow>
-                ) : (
-                  query.data.items.map((event) => (
-                    <TableRow key={`${event.sessionId}\0${event.seq}`}>
-                      <TableCell className="font-mono text-xs">{formatTime(event.at)}</TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {agentCell(event.sessionId, agentTypeById)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={KIND_BADGE_VARIANT[event.kind]}>
-                          {KIND_LABELS[event.kind]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs">{ACTION_LABELS[event.action]}</TableCell>
-                      <TableCell
-                        className="max-w-xs text-muted-foreground text-xs"
-                        title={subjectTitle(event)}
-                      >
-                        <SubjectCell event={event} />
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{modelCell(event)}</TableCell>
-                      <TableCell>
-                        {event.error ? (
-                          <Badge variant="destructive">Error</Badge>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">OK</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        ) : null}
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
 
-        {query.data ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-muted-foreground text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>{formatNumber(query.data.total)} events total</span>
-              {query.data.excludedNullAtCount > 0 ? (
-                <span>
-                  {formatNumber(query.data.excludedNullAtCount)} events without timestamp not shown
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-medium">Rows per page</span>
-              <Select
-                onValueChange={(value) => {
-                  setPageSize(Number(value));
-                  setPage(1);
+      {query.data ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-muted-foreground text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{formatNumber(query.data.total)} events total</span>
+            {query.data.excludedNullAtCount > 0 ? (
+              <span>
+                {formatNumber(query.data.excludedNullAtCount)} events without timestamp not shown
+              </span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-medium">Rows per page</span>
+            <Select
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                setPage(1);
+              }}
+              value={String(pageSize)}
+            >
+              <SelectTrigger aria-label="Rows per page" className="w-20">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={String(option)}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+
+      {query.data && pages > 1 ? (
+        <Pagination>
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious
+                aria-disabled={page <= 1}
+                href="#"
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (page > 1) setPage(page - 1);
                 }}
-                value={String(pageSize)}
-              >
-                <SelectTrigger aria-label="Rows per page" className="w-20">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAGE_SIZE_OPTIONS.map((option) => (
-                    <SelectItem key={option} value={String(option)}>
-                      {option}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        ) : null}
-
-        {query.data && pages > 1 ? (
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  aria-disabled={page <= 1}
-                  href="#"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    if (page > 1) setPage(page - 1);
-                  }}
-                />
-              </PaginationItem>
-              <PaginationItem>
-                <span className="px-2 text-sm">
-                  Page {page} of {pages}
-                </span>
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationNext
-                  aria-disabled={page >= pages}
-                  href="#"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    if (page < pages) setPage(page + 1);
-                  }}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        ) : null}
-      </CardContent>
-    </Card>
+              />
+            </PaginationItem>
+            <PaginationItem>
+              <span className="px-2 text-sm">
+                Page {page} of {pages}
+              </span>
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationNext
+                aria-disabled={page >= pages}
+                href="#"
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (page < pages) setPage(page + 1);
+                }}
+              />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      ) : null}
+    </div>
   );
 }

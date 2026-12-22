@@ -1,8 +1,11 @@
+import { formatTokens, plural } from '@/components/session-profile/format';
+import { callKindLabel, formatHitRate, hitRate } from '../call-summary';
 import type { Finding, RuleId } from '../detections';
 import { IDLE_MS } from '../indicators/idle';
 import type { LaneColumn, LaneModelData } from '../model';
-import { bucket, bucketSize, ppc, tickStep, type Viewport, xOf } from '../viewport';
-import { LANE_HEIGHT, type Layout, type LayoutOptions, layout, type Rect } from './layout';
+import { bucket, bucketSize, MIN_FIT_SPAN, ppc, tickStep, type Viewport, xOf } from '../viewport';
+import { laneDetail, laneGeometry } from './lane-geometry';
+import { type Layout, type LayoutOptions, layout, type Rect } from './layout';
 import type { LaneTheme, LaneToken } from './theme';
 
 export type FrameState = {
@@ -19,6 +22,7 @@ export type DrawOptions = LayoutOptions & {
   threshold?: number;
   selectedAgentId?: string | null;
   focusedFinding?: Finding | null;
+  pinned?: { agentId: string; index: number } | null;
   overview?: readonly number[];
 };
 
@@ -48,30 +52,60 @@ export function axisTicks(view: Viewport, width: number): { index: number; label
   return ticks;
 }
 
+function gapLabel(duration: number): string {
+  const minutes = Math.floor(duration / 60_000);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+const LABELLED_PAUSE_MS = 5 * 60_000;
+
+export type AxisNote = { index: number; label: string; cacheBreak: boolean };
+
+export function axisNotes(cols: readonly LaneColumn[], showIdle: boolean): AxisNote[] {
+  const idle = new Map(
+    showIdle ? idleCuts(cols).map((cut) => [cut.index, `// ${cut.label}`] as const) : [],
+  );
+  return cols.flatMap((col): AxisNote[] => {
+    const pause = col.cacheBreak?.pauseMs ?? 0;
+    if (pause > LABELLED_PAUSE_MS)
+      return [{ index: col.index, label: `${gapLabel(pause)} pause`, cacheBreak: true }];
+    const label = idle.get(col.index);
+    return label ? [{ index: col.index, label, cacheBreak: false }] : [];
+  });
+}
+
+export function contextScale(peakPercent: number | null, thresholdVisible: boolean): number {
+  if (thresholdVisible) return 100;
+  const target = (peakPercent ?? 100) * 1.2;
+  return [20, 40, 60, 80].find((limit) => limit >= target) ?? 100;
+}
+
 export function idleCuts(cols: readonly LaneColumn[]) {
   return cols.flatMap((col, i) => {
     const previous = cols[i - 1];
     const duration = previous ? col.at - previous.at : 0;
-    const minutes = Math.floor(duration / 60_000);
-    const label = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
-    return duration > IDLE_MS ? [{ index: col.index, duration, label }] : [];
+    return duration > IDLE_MS ? [{ index: col.index, duration, label: gapLabel(duration) }] : [];
   });
 }
 
-export function idleLabels(
-  cuts: ReturnType<typeof idleCuts>,
+export function placeAxisNotes(
+  notes: readonly AxisNote[],
   x: (index: number) => number,
   measure: (label: string) => number,
   width: number,
-) {
-  let right = -Infinity;
-  return cuts.flatMap((cut) => {
-    const left = x(cut.index);
-    const end = left + measure(`// ${cut.label}`);
-    if (left < 0 || end > width || left < right + 8) return [];
-    right = end;
-    return [{ ...cut, x: left }];
-  });
+): (AxisNote & { x: number })[] {
+  const placed: (AxisNote & { x: number; end: number })[] = [];
+  const ordered = [...notes].sort((a, b) => Number(b.cacheBreak) - Number(a.cacheBreak));
+  for (const note of ordered) {
+    const size = measure(note.label);
+    const anchor = x(note.index);
+    if (anchor < 0 || anchor > width) continue;
+    const left = Math.max(0, Math.min(width - size, anchor));
+    const end = left + size;
+    if (placed.some((other) => left < other.end + 8 && other.x < end + 8)) continue;
+    placed.push({ ...note, x: left, end });
+  }
+  return placed.sort((a, b) => a.x - b.x).map(({ end: _, ...note }) => note);
 }
 
 export function compactionPositions(model: LaneModelData, view: Viewport, width: number) {
@@ -125,6 +159,58 @@ function clip(ctx: CanvasRenderingContext2D, rect: Rect, draw: () => void) {
   ctx.restore();
 }
 
+const FAILURE_CORNER = 7;
+const MODEL_LABEL_HEIGHT = 48;
+const CALL_PADDING = 7;
+
+function drawCallDetail(
+  ctx: CanvasRenderingContext2D,
+  theme: LaneTheme,
+  col: LaneColumn,
+  left: number,
+  y: number,
+  width: number,
+  zones: Layout,
+) {
+  if (col.promptInput === null || col.promptInput <= 0) return;
+  const geometry = laneGeometry(zones.laneHeight);
+  const rate = hitRate(col);
+  const cachedWidth = width * (rate ?? 0);
+  if (laneDetail(zones.laneHeight, ppc(zones.view, zones.axis.width)) === 'text') {
+    const measure = (text: string) => ctx.measureText(text).width;
+    const room = width - CALL_PADDING * 2;
+    ctx.fillStyle = theme['--lane-surface'];
+    ctx.fillRect(
+      left,
+      y + geometry.blockTop + geometry.headerHeight,
+      width,
+      geometry.blockHeight - geometry.headerHeight,
+    );
+    ctx.fillStyle = theme['--lane-background'];
+    ctx.fillText(
+      truncateLabel(callKindLabel(col), room - FAILURE_CORNER, measure),
+      left + CALL_PADDING,
+      y + geometry.blockTop + geometry.headerHeight / 2,
+    );
+    ctx.fillStyle = theme['--lane-foreground'];
+    ctx.fillText(
+      truncateLabel(formatTokens(col.promptInput), room, measure),
+      left + CALL_PADDING,
+      y + geometry.promptY,
+    );
+    ctx.fillStyle = theme[col.cacheBreak ? '--lane-cache-break' : '--lane-muted'];
+    ctx.fillText(
+      truncateLabel(`${formatHitRate(rate)} hit`, room, measure),
+      left + CALL_PADDING,
+      y + geometry.hitRateY,
+    );
+  }
+  ctx.fillStyle = theme['--lane-cached'];
+  ctx.fillRect(left, y + geometry.barTop, cachedWidth, geometry.barHeight);
+  ctx.fillStyle = theme['--lane-uncached'];
+  ctx.fillRect(left + cachedWidth, y + geometry.barTop, width - cachedWidth, geometry.barHeight);
+}
+
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
   model: LaneModelData,
@@ -166,24 +252,79 @@ export function drawFrame(
   const findings = options.enabledDetections?.length === 0 ? [] : (options.findings ?? []);
   const visibleLanes = zones.lanes.filter(
     (lane) =>
-      lane.y + LANE_HEIGHT > zones.lanesArea.y &&
+      lane.y + zones.laneHeight > zones.lanesArea.y &&
       lane.y < zones.lanesArea.y + zones.lanesArea.height,
   );
+  const laneHeight = zones.laneHeight;
+  const geometry = laneGeometry(laneHeight);
+  const detail = laneDetail(laneHeight, pixels);
+  const thresholdVisible = options.enabledDetections?.includes('context-threshold') ?? false;
+  const scale = contextScale(model.peakContextPercent, thresholdVisible);
   const placements = new Map(zones.lanes.map((lane) => [lane.agent.id, lane]));
   clip(ctx, zones.lanesArea, () => {
+    if (enabled('subagents')) {
+      ctx.setLineDash([3, 3]);
+      for (const { agent } of zones.lanes) {
+        const parent = agent.parentId ? placements.get(agent.parentId) : undefined;
+        const first = agent.cols[0];
+        const last = agent.cols.at(-1);
+        if (!parent || !first || !last || last.index < from || first.index >= to) continue;
+        line(
+          x(first.index),
+          parent.y + geometry.middle,
+          x(last.index + 1),
+          parent.y + geometry.middle,
+          '--lane-muted',
+        );
+      }
+      ctx.setLineDash([]);
+    }
     for (const lane of visibleLanes) {
       const { agent, y } = lane;
-      line(zones.axis.x, y + 29, zones.axis.x + zones.axis.width, y + 29, '--lane-grid');
+      line(
+        zones.axis.x,
+        y + geometry.bottomLine,
+        zones.axis.x + zones.axis.width,
+        y + geometry.bottomLine,
+        '--lane-grid',
+      );
       const cols = visibleColumns(agent.cols, from, to);
+      const width = Math.max(1, pixels * size - 1);
       for (const group of bucket(cols, size)) {
         const left = x(group.from);
-        const width = Math.max(1, pixels * size - 1);
         ctx.fillStyle = theme[`--lane-kind-${group.kind}`];
-        ctx.fillRect(left, y + 10, width, 14);
+        ctx.fillRect(left, y + geometry.blockTop, width, geometry.blockHeight);
         if (group.tier) {
           ctx.fillStyle = theme[`--lane-tier-${group.tier}`];
-          ctx.fillRect(left, y + 25, width, 3);
+          ctx.fillRect(left, y + geometry.tierTop, width, geometry.tierHeight);
         }
+      }
+      if (detail !== 'color') {
+        for (const col of cols) drawCallDetail(ctx, theme, col, x(col.index), y, width, zones);
+      }
+      for (const group of bucket(cols, size)) {
+        if (!group.cacheBreak) continue;
+        ctx.strokeStyle = theme['--lane-cache-break'];
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          x(group.from) - 1,
+          y + geometry.blockTop - 1,
+          Math.max(4, width + 2),
+          geometry.blockHeight + geometry.tierHeight + 2,
+        );
+        ctx.lineWidth = 1;
+      }
+      const pinned = options.pinned;
+      if (pinned?.agentId === agent.id && pinned.index >= from && pinned.index < to) {
+        ctx.strokeStyle = theme['--lane-foreground'];
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          x(Math.floor(pinned.index / size) * size) - 2,
+          y + geometry.blockTop - 3,
+          Math.max(5, width + 4),
+          geometry.blockHeight + geometry.tierHeight + 6,
+        );
+        ctx.lineWidth = 1;
       }
       for (const col of cols) {
         const cx = x(col.index) + pixels / 2;
@@ -196,7 +337,14 @@ export function drawFrame(
         marks.forEach(([id, count, token], i) => {
           if (enabled(id) && count) {
             ctx.fillStyle = theme[token];
-            ctx.fillRect(cx - 4 + i * 2, y + 3, 2, 4);
+            if (id === 'failures' && pixels >= FAILURE_CORNER * 2)
+              ctx.fillRect(
+                x(col.index) + width - FAILURE_CORNER,
+                y + geometry.blockTop,
+                FAILURE_CORNER,
+                FAILURE_CORNER,
+              );
+            else ctx.fillRect(cx - 4 + i * 2, y + 2, 2, 4);
           }
         });
         if (enabled('subagents')) {
@@ -204,14 +352,20 @@ export function drawFrame(
             const child = placements.get(childId);
             const first = child?.agent.cols[0];
             if (!child || !first) continue;
-            line(cx, y + 17, x(first.index), child.y + 17, '--lane-kind-agent');
+            line(
+              cx,
+              y + geometry.tierTop,
+              x(first.index),
+              child.y + geometry.middle,
+              '--lane-kind-agent',
+            );
           }
         }
         for (const event of col.events) {
           if (event.kind === 'compaction' || !enabled('model-changes')) continue;
           ctx.setLineDash([2, 2]);
           const eventX = x(col.index + (event.after ? 1 : 0));
-          line(eventX, y, eventX, y + 29, '--lane-tier-high');
+          line(eventX, y, eventX, y + geometry.bottomLine, '--lane-tier-high');
           ctx.setLineDash([]);
         }
       }
@@ -219,7 +373,12 @@ export function drawFrame(
         if (finding.agentId !== agent.id || finding.to < from || finding.from >= to) continue;
         ctx.strokeStyle = theme['--lane-detection'];
         ctx.lineWidth = options.focusedFinding === finding ? 3 : 1;
-        ctx.strokeRect(x(finding.from), y + 1, (finding.to - finding.from + 1) * pixels, 28);
+        ctx.strokeRect(
+          x(finding.from),
+          y + 1,
+          (finding.to - finding.from + 1) * pixels,
+          laneHeight - 2,
+        );
         ctx.fillStyle = theme['--lane-detection'];
         ctx.fillText(String(findings.indexOf(finding) + 1), x(finding.from) + 2, y + 7);
         ctx.lineWidth = 1;
@@ -231,13 +390,16 @@ export function drawFrame(
         const first = lane.agent.cols[0];
         const last = lane.agent.cols.at(-1);
         if (!parent || !first || !last || last.index < from || first.index >= to) continue;
-        ctx.setLineDash([3, 3]);
-        line(x(first.index), parent.y + 17, x(last.index + 1), parent.y + 17, '--lane-muted');
-        ctx.setLineDash([]);
         if (first.index >= from && first.index < to) {
           const previous = parent.agent.cols[lowerBound(parent.agent.cols, first.index) - 1];
           if (!previous || previous.index < from) {
-            line(x(first.index), parent.y + 17, x(first.index), lane.y + 17, '--lane-kind-agent');
+            line(
+              x(first.index),
+              parent.y + geometry.middle,
+              x(first.index),
+              lane.y + geometry.middle,
+              '--lane-kind-agent',
+            );
           }
         }
       }
@@ -247,54 +409,72 @@ export function drawFrame(
     for (const { agent, y, hidden } of visibleLanes) {
       ctx.fillStyle =
         theme[agent.id === options.selectedAgentId ? '--lane-surface' : '--lane-background'];
-      ctx.fillRect(0, y, zones.labels.width, LANE_HEIGHT);
+      ctx.fillRect(0, y, zones.labels.width, laneHeight);
       ctx.fillStyle = theme['--lane-foreground'];
       const label = agent.label;
       const indent = Math.min(60, agent.depth * 10) + 22;
-      ctx.fillText(
+      const fitLabel = (text: string) =>
         truncateLabel(
-          label,
+          text,
           zones.labels.width - indent - 6,
-          (text) => ctx.measureText(text).width,
-        ),
-        indent,
-        y + 10,
-      );
+          (value) => ctx.measureText(value).width,
+        );
+      ctx.fillText(fitLabel(label), indent, y + 10);
       ctx.fillStyle = theme['--lane-muted'];
-      ctx.fillText(hidden ? `+${hidden} hidden` : `${agent.cols.length} calls`, indent, y + 24);
+      ctx.fillText(
+        hidden ? `+${hidden} hidden` : plural(agent.cols.length, 'call'),
+        indent,
+        y + 23,
+      );
+      if (laneHeight >= MODEL_LABEL_HEIGHT && agent.primaryModel)
+        ctx.fillText(fitLabel(agent.primaryModel), indent, y + 38);
     }
   });
   ctx.fillStyle = theme['--lane-muted'];
-  ctx.fillText('model call', 8, 7);
+  ctx.fillText('Model call', 8, 7);
   clip(ctx, zones.axis, () => {
     ctx.fillStyle = theme['--lane-muted'];
     for (const tick of axisTicks(state.view, zones.axis.width))
       ctx.fillText(tick.label, x(tick.index) + 2, 7);
-    if (enabled('idle')) {
-      const start = Math.max(0, lowerBound(model.cols, state.view.start) - 1);
-      const end = lowerBound(model.cols, state.view.start + state.view.span);
-      const cuts = idleCuts(model.cols.slice(start, end));
-      for (const cut of cuts) {
-        line(x(cut.index), 15, x(cut.index) + 2, 25, '--lane-idle');
-      }
-      for (const cut of idleLabels(
-        cuts,
-        (index) => x(index) - zones.axis.x,
-        (label) => ctx.measureText(label).width,
-        zones.axis.width,
-      )) {
-        ctx.fillStyle = theme['--lane-idle'];
-        ctx.fillText(`// ${cut.label}`, zones.axis.x + cut.x, 20);
-      }
+    const start = Math.max(0, lowerBound(model.cols, state.view.start) - 1);
+    const end = lowerBound(model.cols, state.view.start + state.view.span);
+    const notes = axisNotes(model.cols.slice(start, end), enabled('idle'));
+    for (const note of notes) {
+      line(
+        x(note.index),
+        15,
+        x(note.index) + 2,
+        25,
+        note.cacheBreak ? '--lane-cache-break' : '--lane-idle',
+      );
+    }
+    for (const note of placeAxisNotes(
+      notes,
+      (index) => x(index) - zones.axis.x + 4,
+      (label) => ctx.measureText(label).width,
+      zones.axis.width,
+    )) {
+      ctx.fillStyle = theme[note.cacheBreak ? '--lane-cache-break' : '--lane-idle'];
+      ctx.fillText(note.label, zones.axis.x + note.x, 20);
     }
   });
   const bottom = zones.context.y + zones.context.height - 6;
-  const cy = (percent: number) => bottom - Math.min(100, Math.max(0, percent)) * 0.75;
+  const contextRange = zones.context.height - 17;
+  const cy = (percent: number) =>
+    bottom - (Math.min(scale, Math.max(0, percent)) / scale) * contextRange;
   clip(ctx, zones.contextLabels, () => {
     ctx.fillStyle = theme['--lane-surface'];
     ctx.fillRect(0, zones.context.y, zones.contextLabels.width, zones.contextLabels.height);
     ctx.fillStyle = theme['--lane-foreground'];
-    ctx.fillText('Context %', 8, zones.context.y + 12);
+    ctx.fillText('Context used', 8, zones.context.y + 12);
+    ctx.fillStyle = theme['--lane-muted'];
+    ctx.fillText(
+      model.peakContextPercent === null
+        ? 'window unknown'
+        : `peak ${Math.round(model.peakContextPercent)}%`,
+      8,
+      zones.context.y + 27,
+    );
     const selected = options.selectedAgentId ? model.byId.get(options.selectedAgentId) : null;
     if (selected) {
       const name = selected.label;
@@ -305,26 +485,39 @@ export function drawFrame(
           (text) => ctx.measureText(text).width,
         ),
         8,
-        zones.context.y + 27,
+        zones.context.y + 42,
       );
     }
-    for (const percent of [100, 50, 0]) {
+    for (const percent of model.peakContextPercent === null ? [] : [scale, scale / 2, 0]) {
       ctx.fillText(String(percent), Math.max(0, zones.contextLabels.width - 25), cy(percent));
     }
   });
   clip(ctx, zones.context, () => {
     ctx.fillStyle = theme['--lane-surface'];
     ctx.fillRect(zones.context.x, zones.context.y, zones.context.width, zones.context.height);
+    if (model.peakContextPercent === null) {
+      const largest = Math.max(0, ...model.agents.map((agent) => agent.largestPrompt ?? 0));
+      ctx.fillStyle = theme['--lane-muted'];
+      ctx.fillText(
+        `No known context window, so no percentage is drawn.${largest > 0 ? ` Largest prompt: ${formatTokens(largest)} tokens.` : ''}`,
+        zones.context.x + 8,
+        zones.context.y + zones.context.height / 2,
+      );
+      return;
+    }
     if (!enabled('context')) return;
-    ctx.setLineDash([3, 3]);
-    line(
-      zones.context.x,
-      cy(options.threshold ?? 85),
-      zones.context.x + zones.context.width,
-      cy(options.threshold ?? 85),
-      '--lane-detection',
-    );
-    ctx.setLineDash([]);
+    if (thresholdVisible) {
+      const threshold = cy(options.threshold ?? 85);
+      ctx.setLineDash([3, 3]);
+      line(
+        zones.context.x,
+        threshold,
+        zones.context.x + zones.context.width,
+        threshold,
+        '--lane-detection',
+      );
+      ctx.setLineDash([]);
+    }
     const agents = [...model.agents].sort(
       (a, b) => Number(a.id === options.selectedAgentId) - Number(b.id === options.selectedAgentId),
     );
@@ -362,13 +555,18 @@ export function drawFrame(
   });
   clip(ctx, zones.navigator, () => {
     const nav = zones.navigator;
-    const nx = (index: number) => nav.x + (index / Math.max(12, model.callCount)) * nav.width;
+    const nx = (index: number) =>
+      nav.x + (index / Math.max(MIN_FIT_SPAN, model.callCount)) * nav.width;
     ctx.fillStyle = theme['--lane-muted'];
     const overview = options.overview ?? [];
     overview.forEach((percent, i) => {
-      const height = (Math.min(100, Math.max(0, percent)) / 100) * 20;
+      const height = (Math.min(scale, Math.max(0, percent)) / scale) * 20;
       ctx.fillRect(nav.x + i, nav.y + 25 - height, 1, height);
     });
+    ctx.fillStyle = theme['--lane-cache-break'];
+    for (const col of model.cols) {
+      if (col.cacheBreak) ctx.fillRect(nx(col.index), nav.y + 5, 2, 20);
+    }
     for (const finding of findings) {
       line(nx(finding.from), nav.y + 3, nx(finding.to + 1), nav.y + 3, '--lane-detection');
     }
@@ -376,12 +574,12 @@ export function drawFrame(
     ctx.strokeRect(
       nx(state.view.start),
       nav.y + 1,
-      (state.view.span / Math.max(12, model.callCount)) * nav.width,
+      (state.view.span / Math.max(MIN_FIT_SPAN, model.callCount)) * nav.width,
       28,
     );
   });
   ctx.fillStyle = theme['--lane-muted'];
-  ctx.fillText(`${model.callCount.toLocaleString('en-US')} calls`, 8, zones.navigator.y + 15);
+  ctx.fillText(plural(model.callCount, 'call'), 8, zones.navigator.y + 15);
   if (enabled('compactions')) {
     clip(
       ctx,

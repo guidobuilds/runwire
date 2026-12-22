@@ -1,11 +1,11 @@
 # Session Profile (metadata-only)
 
-The session profile is the `/sessions/{id}` page: answers **what did my
-harness do here that cost me context or time?** for a single session and its
-complete tree. It reads distinct session-scoped profile resources (every runwire
-API route is served under `/api/*`) and
-composes, in order: header → AgentLanes (canvas, one lane per agent with a global model-call axis) → token chart (tree-wide cumulative, one line
-per model) → merged events table → signals accordion (collapsed).
+The session profile is the `/sessions/{id}` page. It answers, in this order: how well did the cache
+work, what did the work consume, what went wrong, and where in the execution did it happen, for a
+session and its complete tree. It reads distinct session-scoped profile resources (every runwire API
+route is served under `/api/*`) and composes: header → summary → signals → execution lanes → models →
+tabs (Subagents, Tokens over time, Events). The reasoning behind the design, with its edge cases, is in
+[session-profile-redesign.md](session-profile-redesign.md) (D91–D97).
 
 This document records the contracts the panels rely on, the
 **limits / null semantics** they honour, and the documented **non-goals**. It
@@ -22,14 +22,14 @@ profile.
   **exactly once** (a literal `/` or `%2F` stays part of the id).
 - Each projection has its own endpoint:
   - `/profile/spawns` → agent relationship evidence (causal status, orphan count)
-  - `/profile/signals` → tree-wide compaction/model-change/mcp/skill aggregates
+  - `/profile/signals` → tree-wide cache breaks, compactions, model changes, tool-call and skill
+    aggregates
   - `/profile/timeline` → tree-wide chronological token series
   - `/profile/events` → events merged by true chronology across the whole scope
-  - `/profile/models` → per-model output-token shares for the session and its
-    subagent descendants
+  - `/profile/models` → usage per model across the tree, with who used it
   - `/profile/lanes` → metadata-only call lanes for the complete tree
-  - `/profile/context` → prompt-context pressure for the session (own + pooled
-    tree) plus one own-only row per descendant
+  - `/profile/context` → token, cost and time summary (own, subagents, tree), the
+    path to the root, and one own-only row per descendant
 - `scope` (`tree` default | `own`) is validated strictly. `tree` covers the
   root and every descendant; `own` covers only the root.
 - Every parameter is validated by the transport before any core reader runs:
@@ -52,6 +52,29 @@ profile.
 - The scope closure is a parameterized recursive CTE using `UNION` so each id is
   admitted once and malformed parent cycles terminate without relying on textual
   id encoding.
+
+---
+
+## Shared definitions
+
+Core computes these once, in `store/call-facts.ts` and `store/active-time.ts`, so every projection
+agrees.
+
+- **Prompt input** = uncached input + cached input + cache write.
+- **Cache hit rate** = Σ cached input ÷ Σ prompt input over the calls that report a prompt. Weighted
+  by tokens, never an average of rates. **Not from cache** = prompt input − cached input.
+- **Reported call**: a `kind='call'` step with prompt input or output above zero. Steps with every
+  token column at zero or NULL are harness echoes and leave every count, average and total.
+- **Cache break**: a call compared with the previous call of the same session that reports a prompt,
+  when the previous prompt had at least 20,000 tokens, at least 50 % of it came from cache, the
+  current prompt is at least 80 % of it, and the current cached input is under 50 % of it.
+  `rereadTokens` = previous prompt − current cached input. `pauseMs` and `modelChanged` are
+  observations next to it, not causes (D52). A compaction resets the comparison, so a call is never
+  both.
+- **Reported cost**: a stored `0` with output tokens counts as not reported.
+- **Active time**: the union, across the sessions in scope, of the gaps of five minutes or less
+  between consecutive steps and the time covered by running tools (at most 60 minutes each). Tools
+  that wait for the user (category `plan`, or a name with `question` or `ask_user`) cover nothing.
 
 ---
 
@@ -80,8 +103,9 @@ profile.
 
 - Tree-wide aggregates: compactions split by trigger (`auto`/`manual`/`unknown`
   — unknown covers a null trigger or any other literal), model-change count,
-  tool calls (`total` vs `mcp`), distinct MCP server names, skill call count and
+  tool calls (`total`, `mcp`, `failed`), distinct MCP server names, skill call count and
   distinct skill names.
+- `cacheBreaks` lists each break as `{sessionId, seq, rereadTokens, pauseMs, modelChanged}`.
 - **MCP identity is authoritative when stored.** A distinct server comes from
   the persisted paired `steps.mcp_server`/`steps.mcp_tool`; only a legacy row
   whose pair is NULL falls back to the strict `mcp__<server>__<tool>` parse of
@@ -101,6 +125,7 @@ profile.
   (null-model calls) and `other` (literal `unknown`/`other` + non-top-7
   models). A model absent from a bucket is `0`; a model that *appeared but was
   never observed* is `null`.
+- **Field.** One of the five token fields, or `promptInput` for their prompt-side sum.
 - **Nulls are distinct from zero.** Calls with `at IS NULL` are excluded from
   `points` and counted in `excludedNullAtCount`, never dropped silently.
 - **Timing honesty.** `timeDomain` is `{start:null,end:null}` unless every
@@ -152,7 +177,8 @@ profile.
   clamped >= 0).
 - **Metadata only.** Rows carry kind, action, subject, timestamp, and
   kind-specific metadata (`model`, `category`, `toolName`, `durationMs`,
-  `trigger`, `from`/`to`). A `tool` row also carries the nullable resolved
+  `trigger`, `from`/`to`). A `call` row also carries `inputTokens` (its prompt input),
+  `cachedInputTokens`, `outputTokens` and `cacheBreak`. A `tool` row also carries the nullable resolved
   `mcpServer`/`mcpTool` (the authoritative stored pair, or the strict legacy
   fallback for a NULL pair); the raw `toolName` and the `subject` it feeds are
   always preserved verbatim. Rows never render args, paths, or tool output.
@@ -174,57 +200,50 @@ profile.
 
 - **No query parameters.** This projection accepts **none** — every parameter
   (`scope` included) is rejected `400` naming it.
-- **Two groups.** `session` aggregates the requested session's own
-  `kind='call'` steps; `descendants` aggregates the same rows across the
-  recursive subtree with the session itself excluded, so its own calls are
-  never double-counted.
-- **Output-token share.** Each entry's `share` is `outputTokens /
-  group.outputTokens`; steps with no model (or an unknown model id) are
-  excluded from both the numerator and the denominator, so they never shift a
-  share.
-- **Top-7 + `other`.** `models` lists the top seven named models by output
-  tokens (name ASC tie-break) plus a single `other` entry folding every
-  remaining named model and the reserved literal `unknown`/`other` names;
-  `other` appears only when something actually folds.
-- **Empty groups are `{outputTokens: 0, models: []}`.** A session with no
-  known-model call steps still returns `200`, not `404`.
-- **Metadata only.** Model names and output-token shares only — no prompts,
-  paths, args, or tool output.
+- **One list for the tree.** `outputTokens` is the tree total and `models` has one entry per model,
+  by output tokens, then name: `calls`, `inputTokens` (prompt input), `cacheReadShare`,
+  `outputTokens`, `share` of the tree's output, `usedBySession` (the requested session itself) and
+  `subagentCount`.
+- **Unknown stays visible.** Calls without a model are grouped as `unknown`. A model whose calls never
+  report a prompt has `inputTokens: null` and `cacheReadShare: null`.
+- **No cost per model.** Cost is stored per session, not per call.
+- **Empty is not an error.** A session with no reported calls returns `200` with `models: []`.
+- **Metadata only.** Model names and token counts only — no prompts, paths, args, or tool output.
 
 ---
 
-## Context pressure (`/profile/context`)
+## Summary (`/profile/context`)
 
 - **No query parameters.** This projection accepts **none** — every parameter
   (`scope` included) is rejected `400` naming it.
-- **Two scopes + descendant rows.** `own` covers the requested session's own
-  `kind='call'` steps; `tree` pools the same rows across the whole recursive
-  subtree. `descendants` carries one **own-only** row per descendant session
-  (never pooled, so a parent's calls are never double-counted into a child).
-- **Per-call prompt input.** A call's prompt input is
-  `uncached_input + cached_input + cache_write`.
-- **Observability, not zeros.** A call is *observable* when at least one of the
-  three prompt-input categories is non-NULL; a missing category within an
-  observable call then counts as `0`, and a call with all three NULL is excluded
-  from every figure. `observedCalls` is the count of observable calls.
-- **Metrics.** `promptInput` is the total; `avgPromptInput = promptInput /
-  observedCalls`; `p95PromptInput` is nearest-rank — the value at 1-based rank
-  `ceil(0.95 * observedCalls)` of the ascending per-call prompt values;
-  `peakPromptInput` is the maximum; `cacheReadShare` is the weighted
-  `sum(cachedInput) / sum(promptInput)` over observable calls.
-- **Nulls are distinct from zero.** Every metric field is `null` when
-  `observedCalls` is `0`; `cacheReadShare` is additionally `null` when the
-  prompt-input denominator is `0`.
+- **Three scopes + descendant rows.** `own` is the requested session, `subagents` every descendant,
+  `tree` both. Each is `{metrics, cost}`. `descendants` carries one **own-only** row per descendant
+  session, never pooled.
+- **Metrics.** `calls` is the number of reported calls and `observedCalls` those that report a prompt.
+  Token totals: `promptInput`, `uncachedInput`, `cachedInput`, `cacheWrite`, `output`,
+  `reasoningOutput` (⊂ `output`). Prompt sizes: `avgPromptInput`, `p95PromptInput` (nearest rank: the
+  value at 1-based rank `ceil(0.95 * observedCalls)`) and `peakPromptInput`. `cacheReadShare` is the
+  cache hit rate.
+- **Nulls are distinct from zero.** Every prompt-side field is `null` when `observedCalls` is `0`. A
+  `cacheWrite` that adds up to zero is `null`: several harnesses store `0` for a value their provider
+  never reports.
+- **Cost.** `costUsd` adds what the sessions in scope reported, or `null` when none did.
+  `reportedSessions < totalSessions` means the sum is a minimum. Nothing is estimated. Sessions
+  without reported calls count in neither.
+- **Time.** `activeMs` and `elapsedMs` cover the tree; both are `null` without timestamps.
+- **Lineage.** `null` for a root, or when the parent is not in the store. Otherwise `ancestors` from
+  the root down (`id`, display `name`, `agentType`), `launchedBy` (the parent call that launched the
+  session, `null` unless exactly one matches), and this subtree's share of the root tree's output and
+  of its tokens not served from cache.
 - **Ordering.** `descendants` preserves depth-first, parent-before-child order,
   with siblings by `startedAt` ASC (NULL first) then id; `relativeDepth` is `1`
   for a direct child, `2` for a grandchild, and so on.
 - **Unpaginated by design.** The whole subtree returns in one response, the same
-  tradeoff as `/profile/models`; the comparison table is a bounded per-session
-  view, not a global list.
-- **Empty is not an error.** A session with no observable calls still returns
-  `200`; a leaf session returns `descendants: []`.
-- **Metadata only.** Counts, ratios and duration/cost only — no prompts, source
-  paths, args, or tool output.
+  tradeoff as `/profile/models`.
+- **Empty is not an error.** A session with no reported calls still returns `200`; a leaf session
+  returns `descendants: []`.
+- **Metadata only.** Counts, ratios, time, cost and the display names the session list already
+  exposes — no prompts, source paths, args, or tool output.
 
 ---
 
@@ -236,8 +255,8 @@ profile.
   compact, columnar form (`LaneCalls`: one array per field, same length) sized
   around 60 bytes per call. `agents` is depth-first, parent before children,
   siblings by `startedAt`.
-- **Construction rules.** A call is a `kind='call'` step; calls with neither
-  prompt-input nor output tokens are dropped (harness echoes). Tool steps attach
+- **Construction rules.** A call is a `kind='call'` step; calls that are
+  not reported are dropped (harness echoes), unless a tool step attaches to them. Tool steps attach
   to the agent's previous call by `seq`. `compaction` and `model-change` steps
   attach to the next call, or to the last call with an `after` marker when there
   is none. `turn`, `harness`, and `mode-change` steps never travel. The call
@@ -254,6 +273,9 @@ profile.
   (a list of `{provider?, model, contextWindow}` objects) — re-read on every
   request, so edits apply without a restart; overrides beat built-ins at exact
   match only. The catalog is configuration, not truth.
+- **Token columns.** Each call carries `promptInput`, `uncachedInput`, `cachedInput`, `cacheWrite`,
+  `output`, `reasoningOutput` and `cacheBreak` (`null` or the shared facts without the session and
+  sequence).
 - **Counters.** `callCount` echoes the calls kept; `excludedNullAtCount` counts
   call steps with `at IS NULL`, which are never placed on a lane.
 - **Metadata only.** Model names, token counts, tool-category counts, error
@@ -264,50 +286,43 @@ profile.
 
 ## Route integration (`/sessions/{id}`)
 
-- The header stays **privacy-gated**: `title` is shown only when present and
-  distinct from `name`; `harness`, `project`, started/ended/duration, cost, and
-  per-field own/inclusive token totals are shown from `ApiSessionDetail`. No
-  tool-call, turn, or API-call fields, and no summed token KPI.
-- `Started` and `Ended` render **relative to now**, matching the dashboard's
-  date columns (ARCHITECTURE §5): hovering one temporarily reveals the exact
-  local date+time, a click pins that one field until it is clicked again, and
-  Enter/Space toggles it from the keyboard. An invalid or missing timestamp is
-  a plain em dash with no control.
-- Route search params do not control profile panel state. Token field defaults to
-  `output`; the events datatable defaults to `sort=time`, `dir=asc`, no filters,
-  and page 1. The merged-events
-  table renders 10 rows per page by default; the API's own `limit` default stays 50.
-  Each panel owns its state and re-fetches only its own TanStack query when it changes.
-- An explicit **Refresh** bumps a refresh token that re-fetches every panel
-  (lanes, signals, timeline, merged, models, context).
-- The header's first card carries a **Context pressure** block (between the token
-  stack and the model charts): avg / p95 / peak prompt per call, cache read share
-  and the observed-call count. It renders the `tree` figure as primary and the
-  `own` figure as a secondary line only when the session actually has
-  descendants; a null metric renders an em dash. It loads and errors in isolation
-  with its own Retry.
-- **AgentLanes** replaces AgentGraph: a focusable canvas with keyboard pan/zoom,
-  indicator and detection Popovers, accessible agent and finding lists, and an
-  Open action preserving profile navigation. Indicator/rule selections and the
-  context threshold persist locally when storage is available. A finding expands
-  its branch, scrolls to its lane, and zooms/highlights its call span. Fullscreen
-  uses both a fixed frame and the browser API; expanded mode survives API denial,
-  and Escape exits. Unknown model context stays unknown.
-- A **Subagent context** table mounts after AgentLanes and before the token
-  chart, only when `descendants` is non-empty. It preserves the endpoint's
-  depth-first order and relative-depth indentation, renders one row per
-  descendant (Agent, Duration, Model, Calls, Avg prompt, P95 prompt, Peak prompt,
-  Cache read, Prompt input, Cost; `agentType` falls back to the id's last segment
-  and unknown values are em dashes), overflows horizontally on mobile, and each
-  row links to that descendant's profile.
-- A failed profile section never hides the header; each panel surfaces its own
-  error + Retry.
-- A missing session (`404`) shows `Session not found.` with a **back to
-  sessions** link; the profile panels are not mounted.
-- The signals accordion's delegation share is computed client-side from the
-  header's already-fetched `tokensOwn`/`tokensInclusive` for the default
-  `output` field; its subagent count comes from AgentLanes' already-fetched
-  agent list — neither is a redundant reader.
+- **Header.** Name, harness, project, start and time (active first, elapsed second). `title` is shown
+  only when present and distinct from `name`. A subagent without a title is named by its agent type
+  and shows the path from the root session. `Started` renders relative to now: hover reveals the
+  exact local date and time, a click pins it, Enter/Space toggles it.
+- **Lineage strip** (subagents only). Who launched it and when, its share of the tree, and a link to
+  the launching call in the parent's lanes. When the call is unknown it says so.
+- **Summary.** The tree's cache hit rate, its split into cached, cache write and uncached input, and a
+  table with Total, This session and Subagents: hit rate, tokens not from cache, output, reasoning,
+  calls and cost. A partial cost reads `≥`, with the count of sessions that report. Notes state what
+  the rate is based on: calls that did not report, no cached input, a cold start, the weight of cache
+  breaks.
+- **Signals.** Cache breaks, compactions, failed calls and model changes. Zeros stay visible and every
+  figure has a reading. A reading that points to a call opens it in the lanes. "No call lost its
+  cache" is never claimed for a tree without cached input or with calls that did not report.
+  While the summary is unavailable, zero breaks read "None detected".
+- **Execution.** The AgentLanes canvas:
+  - Lane height follows zoom from 30 to 96 px. Under 44 px a call is a color and its model tier; from
+    44 px it adds the bar of cached against new input; from 80 px, when a call is at least 72 px wide,
+    it adds action, prompt size and hit rate as text. Grouped calls never show the bar or text.
+  - Inline, the lanes grow to 320 px and then scroll. In fullscreen they share the free height and the
+    context chart takes what is left. Zoom keeps the lane under the pointer in place and reaches six
+    calls; "Fit" shows at least twelve slots.
+  - Cache breaks are outlined at every zoom level, with the pause before them on the axis.
+  - Hover reads the call, group or gap under the pointer and has no controls. A click, or Enter,
+    opens the call in a side panel with previous and next call of the same agent and, for a subagent,
+    a link to its profile.
+  - Indicators, detections and the context threshold persist locally. The context axis fits the peak
+    and is fixed at 100 % while the threshold detection is on.
+- **Models.** One row per model with its tier color and who used it.
+- **Tabs.** Subagents (only with descendants; indented by depth, each row links to its profile),
+  Tokens over time, and Events. A tab requests its data when it opens. The events table renders 10
+  rows per page by default; the API's own `limit` default stays 50.
+- **URL state.** `?call=<seq>` opens that call of the session. No other search param controls a panel.
+- **Refresh** re-fetches every mounted panel.
+- **States.** A failed panel offers a retry and leaves the rest alone. A session without reported
+  calls replaces the panels with one message. A missing session (`404`) offers a scan and a link back
+  to sessions.
 
 ---
 

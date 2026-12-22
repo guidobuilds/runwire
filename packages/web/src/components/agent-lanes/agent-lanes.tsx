@@ -1,28 +1,32 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PanelError } from '@/components/session-profile/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { sessionProfileLanesOptions } from '@/queries/session-profile';
-import { sessionQueryOptions } from '@/queries/sessions';
+import { CallPanel } from './call-panel';
+import { callAt, callsBetween, laneGapAt } from './call-summary';
 import { detect, type Finding, type RuleId, rules } from './detections';
 import { indicators as catalog } from './indicators';
 import { LaneTooltip } from './lane-tooltip';
 import { Legend } from './legend';
-import { buildModel, type LaneModelData } from './model';
+import { buildModel, type LaneColumn, type LaneModelData, type ModelAgent } from './model';
 import { drawFrame, prepareOverview } from './renderer/draw';
 import { hitTest } from './renderer/hit-test';
-import { LANE_HEIGHT, type Layout, layout } from './renderer/layout';
+import { type LaneDetail, laneDetail } from './renderer/lane-geometry';
+import { type Layout, layout } from './renderer/layout';
 import { readLaneTheme } from './renderer/theme';
 import { resolveCanvasSize } from './sizing';
 import { formatCount, Toolbar } from './toolbar';
 import { type CanvasViewState, useCanvasGestures } from './use-canvas-gestures';
 import { useFullscreen } from './use-fullscreen';
-import { bucketSize, fitView, ppc, xOf } from './viewport';
+import { bucketSize, clamp, fitView, ppc, type Viewport, xOf } from './viewport';
+
+export type FocusedCall = { sessionId: string; seq: number };
 
 export type AgentLanesProps = {
   sessionId: string;
+  focusedCall?: FocusedCall | null;
   onOpenNode: (id: string) => void;
-  onNodeCount: (count: number | null) => void;
 };
 
 function readPreference<T>(key: string, fallback: T, valid: (value: unknown) => value is T): T {
@@ -47,10 +51,6 @@ function usePreference<T>(key: string, fallback: T, valid: (value: unknown) => v
 export function AgentLanes(props: AgentLanesProps) {
   const query = useQuery(sessionProfileLanesOptions(props.sessionId, { scope: 'tree' }));
   const model = useMemo(() => (query.data ? buildModel(query.data) : null), [query.data]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional refresh trigger
-  useEffect(() => {
-    props.onNodeCount(model && !query.isFetching ? Math.max(0, model.agents.length - 1) : null);
-  }, [model, props.onNodeCount, query.isFetching, query.dataUpdatedAt]);
   if (query.isPending)
     return (
       <div role="status" aria-label="Loading agent lanes">
@@ -59,29 +59,44 @@ export function AgentLanes(props: AgentLanesProps) {
     );
   if (query.isError || !model)
     return (
-      <div role="alert" className="rounded-lg border p-4 text-sm">
-        <p>Failed to load agent lanes.</p>
-        <Button size="sm" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
-      </div>
+      <PanelError onRetry={() => void query.refetch()} title="Execution could not be loaded" />
     );
   return <LanesPanel key={props.sessionId} {...props} model={model} />;
 }
 
-type Hover = { agentId: string; column: number; endColumn: number; x: number; y: number };
+type Hover = {
+  agentId: string;
+  column: number;
+  endColumn: number;
+  left: number;
+  top: number;
+  above: boolean;
+};
 
-function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model: LaneModelData }) {
-  const session = useQuery({ ...sessionQueryOptions(sessionId), enabled: false });
+const TOOLTIP_WIDTH = 288;
+const TOOLTIP_CLEARANCE = 300;
+const TOOLTIP_GAP = 6;
+const CLICK_TOLERANCE = 4;
+const FOCUS_SPAN = 24;
+const COLLAPSE_BUTTON_HEIGHT = 20;
+
+function LanesPanel({
+  model,
+  onOpenNode,
+  sessionId,
+  focusedCall = null,
+}: AgentLanesProps & { model: LaneModelData }) {
   const frame = useRef<HTMLElement | null>(null);
   const container = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const columnLine = useRef<HTMLDivElement | null>(null);
   const zonesRef = useRef<Layout | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const tooltipActive = useRef(false);
+  const pressed = useRef<{ x: number; y: number } | null>(null);
   const collapseButtons = useRef(new Map<string, HTMLButtonElement>());
   const [liveBucket, setLiveBucket] = useState(1);
+  const [liveDetail, setLiveDetail] = useState<LaneDetail>('color');
+  const [pinnedCall, setPinnedCall] = useState<FocusedCall | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -109,7 +124,7 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
       typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,
   );
   const { fullscreen, toggle } = useFullscreen(frame);
-  const [size, setSize] = useState({ width: 900, height: 448 });
+  const [size, setSize] = useState({ width: 900, height: 0 });
   const [theme, setTheme] = useState(() => readLaneTheme(document.documentElement));
   const findings = useMemo(
     () => detect(model, detections, contextThreshold),
@@ -119,21 +134,22 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
     () => detect(model, undefined, contextThreshold),
     [model, contextThreshold],
   );
-  const zones = useMemo(
-    () =>
-      layout(size.width, size.height, fitView(model.callCount), 0, model, {
-        collapsed,
-        fullscreen,
-      }),
+  const pinned = pinnedCall
+    ? (model.byId.get(pinnedCall.sessionId)?.cols.find((call) => call.seq === pinnedCall.seq) ??
+      null)
+    : null;
+  const layoutAt = useCallback(
+    (view: Viewport, scrollY: number) =>
+      layout(size.width, size.height, view, scrollY, model, { collapsed, fullscreen }),
     [size, model, collapsed, fullscreen],
   );
+  const zones = useMemo(() => layoutAt(fitView(model.callCount), 0), [layoutAt, model]);
+  const [contentHeight, setContentHeight] = useState(zones.height);
   const overview = useMemo(
     () => prepareOverview(model, zones.axis.width),
     [model, zones.axis.width],
   );
-  const inlineHeight = 148 + Math.min(10, zones.lanes.length) * LANE_HEIGHT;
   const updateHover = (current: Layout) => {
-    if (tooltipActive.current) return;
     const point = pointer.current;
     const hit = point ? hitTest(point.x, point.y, current) : null;
     const line = columnLine.current;
@@ -157,21 +173,37 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
     }
     const bucket = bucketSize(ppc(current.view, current.axis.width));
     const column = Math.floor(hit.column / bucket) * bucket;
-    const next = {
+    const endColumn = Math.min(model.callCount - 1, column + bucket - 1);
+    const agent = model.byId.get(hit.lane);
+    if (
+      !agent ||
+      (callsBetween(agent, column, endColumn).length === 0 && !laneGapAt(model, agent, column))
+    ) {
+      setHover(null);
+      return;
+    }
+    const laneTop = current.lanes.find((lane) => lane.agent.id === hit.lane)?.y ?? 0;
+    const area = current.lanesArea;
+    const blockTop = Math.max(area.y, laneTop);
+    const blockBottom = Math.min(area.y + area.height, laneTop + current.laneHeight);
+    const rect = container.current?.getBoundingClientRect();
+    const offsetTop = container.current?.offsetTop ?? 0;
+    const spaceBelow = window.innerHeight - ((rect?.top ?? 0) + blockBottom);
+    const spaceAbove = (rect?.top ?? 0) + blockTop;
+    const above = spaceBelow < TOOLTIP_CLEARANCE && spaceAbove > spaceBelow;
+    const next: Hover = {
       agentId: hit.lane,
       column,
-      endColumn: Math.min(model.callCount - 1, column + bucket - 1),
-      x: Math.max(
-        0,
-        Math.min(size.width - 296, current.axis.x + xOf(current.view, current.axis.width, column)),
-      ),
-      y: Math.max(
+      endColumn,
+      left: Math.max(
         0,
         Math.min(
-          current.height - 80,
-          (current.lanes.find((lane) => lane.agent.id === hit.lane)?.y ?? 0) + 20,
+          size.width - TOOLTIP_WIDTH,
+          current.axis.x + xOf(current.view, current.axis.width, column),
         ),
       ),
+      top: offsetTop + (above ? blockTop - TOOLTIP_GAP : blockBottom + TOOLTIP_GAP),
+      above,
     };
     setHover((previous) =>
       previous &&
@@ -183,24 +215,30 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
   const gestures = useCanvasGestures({
     canvasRef: canvas,
     width: size.width,
-    height: size.height,
+    height: contentHeight,
     callCount: model.callCount,
-    maxScrollY: zones.maxScrollY,
+    measure: (view) => {
+      const { laneHeight, lanesArea, maxScrollY } = layoutAt(view, 0);
+      return { laneHeight, areaHeight: lanesArea.height, maxScrollY };
+    },
     fullscreen,
     resetKey: sessionId,
     onDraw: (state: CanvasViewState) => {
-      const current = layout(size.width, size.height, state.view, state.scrollY, model, {
-        collapsed,
-        fullscreen,
-      });
+      const current = layoutAt(state.view, state.scrollY);
+      const pixels = ppc(state.view, current.axis.width);
       zonesRef.current = current;
-      setLiveBucket(bucketSize(ppc(state.view, current.axis.width)));
+      setLiveBucket(bucketSize(pixels));
+      setLiveDetail(laneDetail(current.laneHeight, pixels));
+      setContentHeight(current.height);
       for (const lane of current.lanes) {
         const button = collapseButtons.current.get(lane.agent.id);
         if (button) {
           button.style.top = `${lane.y}px`;
           button.style.display =
-            lane.y >= current.labels.y && lane.y + LANE_HEIGHT <= current.context.y ? '' : 'none';
+            lane.y + COLLAPSE_BUTTON_HEIGHT > current.labels.y &&
+            lane.y + COLLAPSE_BUTTON_HEIGHT <= current.context.y
+              ? ''
+              : 'none';
         }
       }
       const context = canvas.current?.getContext('2d');
@@ -219,6 +257,7 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
             selectedAgentId,
             focusedFinding,
             overview,
+            pinned,
           },
           theme,
         );
@@ -231,7 +270,7 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
     const resize = () => {
       const rect = element.getBoundingClientRect();
       const measured = { width: rect.width, height: rect.height, clientWidth: element.clientWidth };
-      setSize((previous) => resolveCanvasSize(measured, previous, fullscreen, inlineHeight));
+      setSize((previous) => resolveCanvasSize(measured, previous, fullscreen));
     };
     resize();
     const settled = requestAnimationFrame(resize);
@@ -245,7 +284,7 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
       window.removeEventListener('resize', resize);
       document.removeEventListener('transitionend', resize);
     };
-  }, [fullscreen, inlineHeight]);
+  }, [fullscreen]);
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(readLaneTheme(document.documentElement)));
     observer.observe(document.documentElement, {
@@ -257,11 +296,12 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
   useLayoutEffect(() => {
     if (!focusedFinding) return;
     const index = zones.lanes.findIndex((lane) => lane.agent.id === focusedFinding.agentId);
-    gestures.setView(
+    const view = clamp(
       { start: focusedFinding.from - 2, span: focusedFinding.to - focusedFinding.from + 5 },
-      Math.max(0, index) * LANE_HEIGHT,
+      model.callCount,
     );
-  }, [focusedFinding, zones.lanes, gestures]);
+    gestures.setView(view, Math.max(0, index) * layoutAt(view, 0).laneHeight);
+  }, [focusedFinding, zones.lanes, gestures, layoutAt, model.callCount]);
   const collapse = (id: string) => {
     setFocusedFinding(null);
     setSelectedAgentId(id);
@@ -272,160 +312,242 @@ function LanesPanel({ model, onOpenNode, sessionId }: AgentLanesProps & { model:
       return next;
     });
   };
+  const reveal = useCallback(
+    (agentId: string) =>
+      setCollapsed((previous) => {
+        const next = new Set(previous);
+        let agent = model.byId.get(agentId);
+        while (agent) {
+          next.delete(agent.id);
+          agent = agent.parentId ? model.byId.get(agent.parentId) : undefined;
+        }
+        return next.size === previous.size ? previous : next;
+      }),
+    [model],
+  );
   const focusFinding = (finding: Finding) => {
     setFocusedFinding(finding);
     setSelectedAgentId(finding.agentId);
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-      let agent = model.byId.get(finding.agentId);
-      while (agent) {
-        next.delete(agent.id);
-        agent = agent.parentId ? model.byId.get(agent.parentId) : undefined;
-      }
-      return next;
-    });
+    reveal(finding.agentId);
     setHover(null);
   };
+  const showCall = useCallback(
+    (call: LaneColumn, center: boolean) => {
+      const current = gestures.stateRef.current;
+      const visible =
+        call.index >= current.view.start &&
+        call.index + 1 <= current.view.start + current.view.span;
+      const span = center ? Math.min(FOCUS_SPAN, current.view.span) : current.view.span;
+      const view =
+        center || !visible
+          ? clamp({ start: call.index + 0.5 - span / 2, span }, model.callCount)
+          : current.view;
+      const target = layoutAt(view, 0);
+      const lane = target.lanes.findIndex((item) => item.agent.id === call.agentId);
+      const laneTop = Math.max(0, lane) * target.laneHeight;
+      const lowest = laneTop + target.laneHeight - target.lanesArea.height;
+      gestures.setView(view, Math.max(lowest, Math.min(laneTop, current.scrollY)));
+    },
+    [gestures, layoutAt, model.callCount],
+  );
+  const pin = (call: LaneColumn) => {
+    setPinnedCall({ sessionId: call.agentId, seq: call.seq });
+    setSelectedAgentId(call.agentId);
+    setHover(null);
+  };
+  const handledFocus = useRef<FocusedCall | null>(null);
+  useLayoutEffect(() => {
+    if (!focusedCall || handledFocus.current === focusedCall) return;
+    const call = callAt(model, focusedCall.sessionId, focusedCall.seq);
+    if (!call) return;
+    reveal(call.agentId);
+    setPinnedCall({ sessionId: call.agentId, seq: call.seq });
+    setSelectedAgentId(call.agentId);
+    if (!zones.lanes.some((lane) => lane.agent.id === call.agentId)) return;
+    handledFocus.current = focusedCall;
+    showCall(call, true);
+  }, [focusedCall, model, reveal, showCall, zones.lanes]);
   const summary =
     `Agent lanes: ${formatCount(model.callCount, 'call')}, ` +
     `${formatCount(model.agents.length, 'agent')}, ${formatCount(findings.length, 'finding')}. ` +
-    'Arrow keys pan; plus and minus zoom; 0 fits all calls.';
+    'Arrow keys pan; plus and minus zoom; 0 fits all calls; Enter opens a call.';
   return (
     <section
       ref={frame}
       aria-label="Agent lanes"
-      className="flex min-h-0 min-w-0 max-w-full flex-col rounded-lg border bg-background"
+      className="flex min-h-0 min-w-0 max-w-full flex-col rounded-xl border bg-(--lane-background) lg:flex-row"
       style={fullscreen ? { position: 'fixed', inset: 0, zIndex: 50 } : undefined}
       onPointerLeave={() => {
         pointer.current = null;
         gestures.redraw();
       }}
     >
-      <Toolbar
-        model={model}
-        harness={session.data?.harness.displayName ?? 'Unknown harness'}
-        indicators={indicators}
-        detections={detections}
-        contextThreshold={contextThreshold}
-        findings={findings}
-        availableCount={available.length}
-        lanes={zones.lanes}
-        collapsed={collapsed}
-        fullscreen={fullscreen}
-        onIndicator={(id) =>
-          setIndicators((previous) =>
-            previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
-          )
-        }
-        onDetection={(id) => {
-          setFocusedFinding(null);
-          setDetections((previous) =>
-            previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
-          );
-        }}
-        onThreshold={(value) => {
-          setFocusedFinding(null);
-          setContextThreshold(value);
-        }}
-        onFinding={focusFinding}
-        onCollapse={collapse}
-        onOpenNode={onOpenNode}
-        onZoom={gestures.zoom}
-        onFit={gestures.fit}
-        onFullscreen={toggle}
-      />
-      {model.callCount > 20_000 ? (
-        <p role="status" className="px-3 text-xs">
-          This large session may make the panel slow.
-        </p>
-      ) : null}
-      {model.excludedNullAtCount > 0 ? (
-        <p className="px-3 text-xs">
-          {formatCount(model.excludedNullAtCount, 'call')} without timestamps excluded.
-        </p>
-      ) : null}
-      <div
-        ref={container}
-        className="relative min-h-0 min-w-0 w-full overflow-hidden"
-        style={{ contain: 'inline-size', ...(fullscreen ? { flex: 1 } : { height: inlineHeight }) }}
-      >
-        <canvas
-          ref={canvas}
-          tabIndex={0}
-          aria-label={summary}
-          className="absolute left-0 top-0 block cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring"
-          onPointerMove={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            pointer.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-            gestures.redraw();
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <Toolbar
+          model={model}
+          indicators={indicators}
+          detections={detections}
+          contextThreshold={contextThreshold}
+          findings={findings}
+          availableCount={available.length}
+          fullscreen={fullscreen}
+          onIndicator={(id) =>
+            setIndicators((previous) =>
+              previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
+            )
+          }
+          onDetection={(id) => {
+            setFocusedFinding(null);
+            setDetections((previous) =>
+              previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
+            );
           }}
-          onClick={(event) => {
-            const current = zonesRef.current;
-            if (!current) return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top, current);
-            if (hit.lane) setSelectedAgentId(hit.lane);
+          onThreshold={(value) => {
+            setFocusedFinding(null);
+            setContextThreshold(value);
           }}
+          onFinding={focusFinding}
+          onZoom={(factor) => gestures.zoom(factor)}
+          onFit={gestures.fit}
+          onFullscreen={toggle}
         />
+        {model.callCount > 20_000 ? (
+          <p role="status" className="px-3 text-xs">
+            This large session may make the panel slow.
+          </p>
+        ) : null}
+        {model.excludedNullAtCount > 0 ? (
+          <p className="px-3 text-xs">
+            {formatCount(model.excludedNullAtCount, 'call')} without timestamps excluded.
+          </p>
+        ) : null}
         <div
-          ref={columnLine}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 hidden w-px bg-foreground/30"
-        />
-        {zones.lanes
-          .filter(({ agent }) => model.children.get(agent.id)?.length)
-          .map(({ agent, y, hidden }) => (
-            <button
-              key={agent.id}
-              ref={(element) => {
-                if (element) collapseButtons.current.set(agent.id, element);
-                else collapseButtons.current.delete(agent.id);
-              }}
-              type="button"
-              aria-label={`${collapsed.has(agent.id) ? 'Expand' : 'Collapse'} ${agent.label}`}
-              aria-expanded={!collapsed.has(agent.id)}
-              className="absolute z-10 h-[30px] w-5 text-xs"
-              style={{
-                left: Math.min(60, agent.depth * 10),
-                top: y,
-                display:
-                  y >= zones.labels.y && y + LANE_HEIGHT <= zones.context.y ? undefined : 'none',
-              }}
-              onClick={() => collapse(agent.id)}
-            >
-              <span aria-hidden="true">{collapsed.has(agent.id) ? '▸' : '▾'}</span>
-              {hidden ? <span className="sr-only">+{hidden} hidden</span> : null}
-            </button>
-          ))}
-        {hover ? (
+          ref={container}
+          className="relative min-h-0 min-w-0 w-full overflow-hidden"
+          style={{
+            contain: 'inline-size',
+            ...(fullscreen ? { flex: 1 } : { height: contentHeight }),
+          }}
+        >
+          <canvas
+            ref={canvas}
+            tabIndex={0}
+            aria-label={summary}
+            className="absolute left-0 top-0 block cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring"
+            onPointerMove={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              pointer.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+              gestures.redraw();
+            }}
+            onPointerDown={(event) => {
+              pressed.current = { x: event.clientX, y: event.clientY };
+            }}
+            onClick={(event) => {
+              const origin = pressed.current;
+              pressed.current = null;
+              if (
+                origin &&
+                Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > CLICK_TOLERANCE
+              )
+                return;
+              const current = zonesRef.current;
+              if (!current) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top, current);
+              if (!hit.lane) return;
+              setSelectedAgentId(hit.lane);
+              const agent = model.byId.get(hit.lane);
+              if (!agent || hit.column === null) return;
+              const bucket = bucketSize(ppc(current.view, current.axis.width));
+              const column = Math.floor(hit.column / bucket) * bucket;
+              const call = callsBetween(agent, column, column + bucket - 1)[0];
+              if (call) pin(call);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              const view = gestures.stateRef.current.view;
+              const lane = selectedAgentId ? model.byId.get(selectedAgentId) : undefined;
+              const visible = callsBetween(
+                lane ?? { ...(model.agents[0] as ModelAgent), cols: model.cols },
+                Math.ceil(view.start),
+                view.start + view.span,
+              );
+              const call = visible[0] ?? lane?.cols[0];
+              if (call) pin(call);
+            }}
+          />
           <div
-            onPointerEnter={() => {
-              tooltipActive.current = true;
+            ref={columnLine}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 hidden w-px bg-foreground/30"
+          />
+          {zones.lanes
+            .filter(({ agent }) => model.children.get(agent.id)?.length)
+            .map(({ agent, y, hidden }) => (
+              <button
+                key={agent.id}
+                ref={(element) => {
+                  if (element) collapseButtons.current.set(agent.id, element);
+                  else collapseButtons.current.delete(agent.id);
+                }}
+                type="button"
+                aria-label={`${collapsed.has(agent.id) ? 'Expand' : 'Collapse'} ${agent.label}`}
+                aria-expanded={!collapsed.has(agent.id)}
+                className="absolute z-10 h-5 w-5 text-xs"
+                style={{
+                  left: Math.min(60, agent.depth * 10),
+                  top: y,
+                  display: y + COLLAPSE_BUTTON_HEIGHT <= zones.context.y ? undefined : 'none',
+                }}
+                onClick={() => collapse(agent.id)}
+              >
+                <span aria-hidden="true">{collapsed.has(agent.id) ? '▸' : '▾'}</span>
+                {hidden ? <span className="sr-only">+{hidden} hidden</span> : null}
+              </button>
+            ))}
+        </div>
+        <Legend bucketSize={liveBucket} detail={liveDetail} />
+        {hover ? (
+          <LaneTooltip
+            model={model}
+            agentId={hover.agentId}
+            column={hover.column}
+            endColumn={hover.endColumn}
+            style={{
+              left: hover.left,
+              top: hover.top,
+              transform: hover.above ? 'translateY(-100%)' : undefined,
             }}
-            onPointerLeave={() => {
-              tooltipActive.current = false;
-            }}
-          >
-            <LaneTooltip model={model} {...hover} onOpenNode={onOpenNode} />
-          </div>
+          />
+        ) : null}
+        <ul aria-label="Agent names" className="sr-only">
+          {zones.lanes.map(({ agent }) => (
+            <li key={agent.id}>
+              <button type="button" onClick={() => setSelectedAgentId(agent.id)}>
+                {agent.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {focusedFinding ? (
+          <p
+            role="status"
+            aria-label="Focused finding"
+            className="sr-only"
+          >{`${model.byId.get(focusedFinding.agentId)?.label ?? 'Agent'}: ${focusedFinding.text} (calls #${focusedFinding.from + 1}–#${focusedFinding.to + 1})`}</p>
         ) : null}
       </div>
-      <Legend bucketSize={liveBucket} />
-      <ul aria-label="Agent names" className="sr-only">
-        {zones.lanes.map(({ agent }) => (
-          <li key={agent.id}>
-            <button type="button" onClick={() => setSelectedAgentId(agent.id)}>
-              {agent.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {focusedFinding ? (
-        <p
-          role="status"
-          aria-label="Focused finding"
-          className="sr-only"
-        >{`${model.byId.get(focusedFinding.agentId)?.label ?? 'Agent'}: ${focusedFinding.text} (calls #${focusedFinding.from + 1}–#${focusedFinding.to + 1})`}</p>
+      {pinned ? (
+        <CallPanel
+          model={model}
+          call={pinned}
+          onSelect={(call) => {
+            pin(call);
+            showCall(call, false);
+          }}
+          onOpenNode={onOpenNode}
+          onClose={() => setPinnedCall(null)}
+        />
       ) : null}
     </section>
   );

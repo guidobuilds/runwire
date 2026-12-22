@@ -181,20 +181,11 @@ describe('session profile query keys', () => {
     expect(hook.result.current.data).toMatchObject({
       view: 'models',
       sessionId: 'sess-1',
-      session: {
-        outputTokens: 1000,
-        models: [
-          { model: 'claude-sonnet-5', outputTokens: 900, share: 0.9 },
-          { model: 'claude-haiku-4', outputTokens: 0, share: 0 },
-        ],
-      },
-      descendants: {
-        outputTokens: 400,
-        models: [
-          { model: 'claude-opus-4', outputTokens: 300, share: 0.75 },
-          { model: 'claude-haiku-4', outputTokens: 100, share: 0.25 },
-        ],
-      },
+      outputTokens: 1400,
+      models: [
+        { model: 'claude-sonnet-5', usedBySession: true, subagentCount: 1 },
+        { model: 'claude-opus-4', usedBySession: false, subagentCount: 2 },
+      ],
     });
   });
 
@@ -229,8 +220,8 @@ describe('session profile query keys', () => {
     expect(hook.result.current.data).toMatchObject({
       view: 'context',
       sessionId: 'sess-1',
-      own: { observedCalls: 4, promptInput: 4000 },
-      tree: { observedCalls: 9, promptInput: 9000 },
+      own: { metrics: { observedCalls: 4, promptInput: 4000 } },
+      tree: { metrics: { observedCalls: 9, promptInput: 9000 } },
     });
     expect(hook.result.current.data?.descendants.map((d) => [d.id, d.relativeDepth])).toEqual([
       ['sess-1-child', 1],

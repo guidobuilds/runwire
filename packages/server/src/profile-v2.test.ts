@@ -158,7 +158,7 @@ describe('GET /api/sessions/{id}/profile/signals', () => {
       expect(json.sessionId).toBe('root');
       expect(json.compactions).toEqual({ auto: 1, manual: 1, unknown: 1 });
       expect(json.modelChanges).toBe(1);
-      expect(json.toolCalls).toEqual({ total: 5, mcp: 1 });
+      expect(json.toolCalls).toEqual({ total: 5, mcp: 1, failed: 0 });
       expect(json.mcpServers).toEqual(['plugin_engram_engram']);
       expect(json.skillCalls).toBe(1);
       expect(json.skillNames).toEqual(['pdf-skill']);
@@ -169,9 +169,9 @@ describe('GET /api/sessions/{id}/profile/signals', () => {
   test('own vs tree scope differ', async () => {
     await withServer(async (base) => {
       const own = await body(base, '/api/sessions/root/profile/signals?scope=own');
-      expect(own.json.toolCalls).toEqual({ total: 4, mcp: 1 });
+      expect(own.json.toolCalls).toEqual({ total: 4, mcp: 1, failed: 0 });
       const tree = await body(base, '/api/sessions/root/profile/signals?scope=tree');
-      expect(tree.json.toolCalls).toEqual({ total: 5, mcp: 1 });
+      expect(tree.json.toolCalls).toEqual({ total: 5, mcp: 1, failed: 0 });
     });
   });
 
@@ -350,7 +350,7 @@ describe('GET /api/sessions/{id}/profile/events', () => {
 
       const signals = await body(base, '/api/sessions/root/profile/signals');
       expect(signals.json.mcpServers).toEqual(['plugin_engram_engram', 'stored-server']);
-      expect(signals.json.toolCalls).toEqual({ total: 6, mcp: 2 });
+      expect(signals.json.toolCalls).toEqual({ total: 6, mcp: 2, failed: 0 });
 
       const mcpEvents = await body(base, '/api/sessions/root/profile/events?action=mcp');
       expect(mcpEvents.json.items).toHaveLength(2);
@@ -592,40 +592,18 @@ describe('GET /api/sessions/{id}/profile/events', () => {
 });
 
 describe('GET /api/sessions/{id}/profile/models', () => {
-  test('happy path: own vs descendant output-token shares', async () => {
+  test('happy path: every model of the tree with who used it', async () => {
     await withServer(async (base) => {
       const { response, json } = await body(base, '/api/sessions/root/profile/models');
       expect(response.status).toBe(200);
       expect(json.view).toBe('models');
       expect(json.sessionId).toBe('root');
-      expect(json.session).toEqual({
-        outputTokens: 10,
-        models: [{ model: 'model-a', outputTokens: 10, share: 1 }],
-      });
-      expect(json.descendants).toEqual({
-        outputTokens: 25,
-        models: [
-          { model: 'model-b', outputTokens: 20, share: 0.8 },
-          { model: 'model-a', outputTokens: 5, share: 0.2 },
-        ],
-      });
+      expect(json.outputTokens).toBe(35);
+      expect(json.models).toMatchObject([
+        { model: 'model-b', outputTokens: 20, usedBySession: false, subagentCount: 1 },
+        { model: 'model-a', outputTokens: 15, usedBySession: true, subagentCount: 1 },
+      ]);
       assertMetadataOnly(json);
-    });
-  });
-
-  test('a leaf session has an empty descendants group', async () => {
-    await withServer(async (base) => {
-      const { response, json } = await body(base, '/api/sessions/root%2Fchild/profile/models');
-      expect(response.status).toBe(200);
-      expect(json.sessionId).toBe('root/child');
-      expect(json.session).toEqual({
-        outputTokens: 25,
-        models: [
-          { model: 'model-b', outputTokens: 20, share: 0.8 },
-          { model: 'model-a', outputTokens: 5, share: 0.2 },
-        ],
-      });
-      expect(json.descendants).toEqual({ outputTokens: 0, models: [] });
     });
   });
 

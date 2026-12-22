@@ -10,21 +10,16 @@ import { Toolbar, type ToolbarProps } from './toolbar';
 function toolbarProps(): ToolbarProps {
   return {
     model: buildModel(short as LanesResponse),
-    harness: 'Test',
     indicators: [],
     detections: [],
     contextThreshold: 85,
     findings: [],
     availableCount: 0,
-    lanes: [],
-    collapsed: new Set(),
     fullscreen: false,
     onIndicator: vi.fn(),
     onDetection: vi.fn(),
     onThreshold: vi.fn(),
     onFinding: vi.fn(),
-    onCollapse: vi.fn(),
-    onOpenNode: vi.fn(),
     onZoom: vi.fn(),
     onFit: vi.fn(),
     onFullscreen: vi.fn(),
@@ -50,9 +45,7 @@ it.each([1, 2, 1198])('formats every summary count noun for %i', (count) => {
   const n = count.toLocaleString('en-US');
   const suffix = count === 1 ? '' : 's';
   expect(
-    screen.getByText(
-      `Test · ${n} call${suffix} · ${n} agent${suffix} · ${n} model${suffix} · ${n} failure${suffix}`,
-    ),
+    screen.getByText(`${n} call${suffix} · ${n} agent${suffix} · ${n} model${suffix}`),
   ).toBeInTheDocument();
 });
 
@@ -92,21 +85,16 @@ it('explains detection sources, counts and numbered human-labeled findings', asy
   render(
     <Toolbar
       model={model}
-      harness="Test"
       indicators={[]}
       detections={rules.map((r) => r.id)}
       contextThreshold={85}
       findings={findings}
       availableCount={findings.length}
-      lanes={[]}
-      collapsed={new Set()}
       fullscreen={false}
       onIndicator={vi.fn()}
       onDetection={onDetection}
       onThreshold={onThreshold}
       onFinding={onFinding}
-      onCollapse={vi.fn()}
-      onOpenNode={vi.fn()}
       onZoom={onZoom}
       onFit={onFit}
       onFullscreen={vi.fn()}

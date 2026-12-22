@@ -6,7 +6,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSessionProfileLanes } from '@/lib/api/session-profile';
 import { server } from '@/mocks/node';
-import { AgentLanes } from './agent-lanes';
+import { AgentLanes, type FocusedCall } from './agent-lanes';
 import nested from './fixtures/nested.json';
 import short from './fixtures/short.json';
 import { drawFrame } from './renderer/draw';
@@ -16,18 +16,15 @@ vi.mock('./renderer/draw', async (original) => ({
   drawFrame: vi.fn(),
 }));
 
-function mount(id = 'sess-1') {
-  const onOpenNode = vi.fn();
-  const onNodeCount = vi.fn();
+function mount(id = 'sess-1', focusedCall: FocusedCall | null = null) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <AgentLanes sessionId={id} onOpenNode={onOpenNode} onNodeCount={onNodeCount} />
+      <AgentLanes sessionId={id} focusedCall={focusedCall} onOpenNode={vi.fn()} />
     </QueryClientProvider>,
   );
-  return { onOpenNode, onNodeCount, queryClient };
 }
 
 beforeEach(() => {
@@ -106,20 +103,20 @@ describe('Agent Lanes', () => {
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     expect(observe).toHaveBeenCalledWith(canvas.parentElement);
     const drawnSize = () => vi.mocked(drawFrame).mock.calls.at(-1)?.[2];
-    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 900, height: 178 }));
+    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 900, height: 0 }));
     width = 1600;
     height = 900;
     await user.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
     await waitFor(() => expect(drawnSize()).toMatchObject({ width: 1600, height: 900 }));
     width = 900;
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 900, height: 178 }));
+    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 900, height: 0 }));
     width = 700;
     act(() => notify());
-    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 700, height: 178 }));
+    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 700, height: 0 }));
     width = 1000;
     fireEvent.transitionEnd(document.body);
-    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 1000, height: 178 }));
+    await waitFor(() => expect(drawnSize()).toMatchObject({ width: 1000, height: 0 }));
   });
 
   it('starts with quiet defaults and mounts the live legend', async () => {
@@ -159,12 +156,11 @@ describe('Agent Lanes', () => {
     expect(screen.getByRole('button', { name: /Detections \d+ found/ })).toBeInTheDocument();
     expect(localStorage.getItem('agent-lanes:threshold')).toBe('90');
   });
-  it('loads the MSW lanes and preserves count, accessible summary and menu controls', async () => {
+  it('loads the MSW lanes with an accessible summary and menu controls', async () => {
     const user = userEvent.setup();
-    const { onNodeCount } = mount();
+    mount();
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     expect(canvas).toHaveAttribute('tabindex', '0');
-    expect(onNodeCount).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole('button', { name: /Indicators/ }));
     const checkbox = screen.getByRole('checkbox', { name: /Context %/ });
     expect(checkbox).toBeChecked();
@@ -191,9 +187,8 @@ describe('Agent Lanes', () => {
 
   it('expands and focuses a finding and collapses only parents in the label column', async () => {
     const user = userEvent.setup();
-    const { onNodeCount } = mount('nested');
+    mount('nested');
     await screen.findByLabelText(/Agent lanes:/);
-    expect(onNodeCount).toHaveBeenCalledWith(nested.agents.length - 1);
     const parent = nested.agents.find((agent) => agent.id === 'sub-3');
     if (!parent) throw new Error('missing parent');
     const { buildModel } = await import('./model');
@@ -238,26 +233,74 @@ describe('Agent Lanes', () => {
     expect(screen.getByRole('button', { name: `Collapse ${label}` })).toBeInTheDocument();
   });
 
-  it('anchors the tooltip, freezes hover inside it, and opens the original agent', async () => {
-    const { onOpenNode } = mount();
+  it('shows a hover that follows the call and ignores the pointer', async () => {
+    mount();
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     const move = (x: number, y: number) =>
       fireEvent(canvas, new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
     move(170, 40);
     const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('#1');
+    expect(tooltip).toHaveClass('pointer-events-none');
     const anchor = tooltip.getAttribute('style');
     move(171, 41);
     await waitFor(() => expect(drawFrame).toHaveBeenCalled());
     expect(tooltip.getAttribute('style')).toBe(anchor);
-    fireEvent.pointerOver(tooltip);
-    await act(async () => {
-      move(800, 40);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+    move(168 + (720 * 2.5) / short.callCount, 40);
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('#3'));
+    move(20, 40);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  });
+
+  it('pins a clicked call, but not the end of a drag', async () => {
+    const user = userEvent.setup();
+    mount();
+    const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
+    await waitFor(() => expect(drawFrame).toHaveBeenCalled());
+    const press = (from: number, to: number) => {
+      fireEvent(
+        canvas,
+        new MouseEvent('pointerdown', { bubbles: true, clientX: from, clientY: 40 }),
+      );
+      fireEvent.click(canvas, { clientX: to, clientY: 40 });
+    };
+    press(300, 170);
+    expect(screen.queryByRole('complementary')).toBeNull();
+    press(170, 170);
+    const panel = await screen.findByRole('complementary', { name: 'Call details' });
+    expect(panel).toHaveTextContent('#1');
+    await waitFor(() =>
+      expect(vi.mocked(drawFrame).mock.calls.at(-1)?.[3].pinned).toMatchObject({ index: 0 }),
+    );
+    await user.click(within(panel).getByRole('button', { name: 'Next call' }));
+    expect(panel).toHaveTextContent('#2');
+    await user.click(within(panel).getByRole('button', { name: 'Close call details' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('opens a call from the keyboard', async () => {
+    mount();
+    const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    expect(await screen.findByRole('complementary', { name: 'Call details' })).toHaveTextContent(
+      '#1',
+    );
+  });
+
+  it('brings a requested call into view, expanded and pinned', async () => {
+    const agent = nested.agents.find((item) => item.id === 'sub-3.2.2');
+    const seq = agent?.calls.seq.at(-1);
+    if (!agent || seq === undefined) throw new Error('fixture needs a nested agent');
+    mount('nested', { sessionId: agent.id, seq });
+    await screen.findByRole('complementary', { name: 'Call details' });
+    await waitFor(() => {
+      const [, , state, options] = vi.mocked(drawFrame).mock.calls.at(-1) ?? [];
+      const index = options?.pinned?.index ?? -1;
+      expect(options?.pinned?.agentId).toBe(agent.id);
+      expect(state?.view.span).toBeLessThanOrEqual(24);
+      expect(index).toBeGreaterThanOrEqual(state?.view.start ?? Infinity);
+      expect(index).toBeLessThan((state?.view.start ?? 0) + (state?.view.span ?? 0));
     });
-    expect(tooltip).toHaveTextContent('Calls #1–#1');
-    expect(tooltip.getAttribute('style')).toBe(anchor);
-    fireEvent.click(within(tooltip).getByRole('button', { name: 'Open' }));
-    expect(onOpenNode).toHaveBeenCalledWith(short.agents[0]?.id);
   });
 
   it('highlights an agent when its label is clicked', async () => {
@@ -289,7 +332,7 @@ describe('Agent Lanes', () => {
     expect(screen.getByRole('button', { name: 'Enter fullscreen' })).toBeInTheDocument();
   });
 
-  it('shows loading and a retryable error without reporting stale node counts', async () => {
+  it('shows loading and a retryable error', async () => {
     let finish: ((response: Response) => void) | undefined;
     server.use(
       http.get(
@@ -300,39 +343,14 @@ describe('Agent Lanes', () => {
           }),
       ),
     );
-    const { onNodeCount } = mount();
+    mount();
     expect(screen.getByRole('status', { name: 'Loading agent lanes' })).toBeInTheDocument();
     await waitFor(() => expect(finish).toBeDefined());
     finish?.(HttpResponse.json({ error: 'failed' }, { status: 500 }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load agent lanes');
-    expect(onNodeCount).toHaveBeenCalledWith(null);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Execution could not be loaded');
     server.use(http.get('/api/sessions/:id/profile/lanes', () => HttpResponse.json(short)));
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByLabelText(/Agent lanes:/);
-  });
-
-  it('restores the node count after a refresh returns structurally identical data', async () => {
-    const { onNodeCount, queryClient } = mount();
-    await screen.findByLabelText(/Agent lanes:/);
-    await waitFor(() => expect(onNodeCount).toHaveBeenLastCalledWith(0));
-    onNodeCount.mockClear();
-    let finish: ((response: Response) => void) | undefined;
-    server.use(
-      http.get(
-        '/api/sessions/:id/profile/lanes',
-        () =>
-          new Promise<Response>((resolve) => {
-            finish = resolve;
-          }),
-      ),
-    );
-    const refresh = queryClient.invalidateQueries({
-      queryKey: ['session-profile', 'sess-1', 'lanes'],
-    });
-    await waitFor(() => expect(onNodeCount).toHaveBeenLastCalledWith(null));
-    finish?.(HttpResponse.json({ ...short, sessionId: 'sess-1' }));
-    await refresh;
-    await waitFor(() => expect(onNodeCount).toHaveBeenLastCalledWith(0));
   });
 
   it('strictly validates the columnar response and strips unknown content', async () => {
