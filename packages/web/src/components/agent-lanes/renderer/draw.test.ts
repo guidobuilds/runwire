@@ -164,6 +164,7 @@ function recordingContext() {
     'fillText',
     'moveTo',
     'lineTo',
+    'arcTo',
     'stroke',
     'closePath',
     'fill',
@@ -271,4 +272,58 @@ it('draws pane labels, axis corner, separated notes row, total, and cross-pane c
       .filter(([text]) => /^\d+$/.test(text))
       .some(([, , y]) => y === 7),
   ).toBe(true);
+});
+
+function drawSpawn(span: number, { start = 0, height = 0, scrollY = 0 } = {}) {
+  const { ctx } = recordingContext();
+  const model = lanesModel([
+    { id: 'root', calls: [{ minute: 0, spawns: ['near', 'far'] }] },
+    { id: 'near', parentId: 'root', calls: [{ minute: 1 }] },
+    { id: 'far', parentId: 'root', calls: [{ minute: 2 }] },
+  ]);
+  const zones = drawFrame(
+    ctx,
+    model,
+    { width: 900, height, view: { start, span }, scrollY },
+    { fullscreen: height > 0 },
+    theme,
+  );
+  return { ctx, zones, elbows: vi.mocked(ctx.arcTo).mock.calls };
+}
+
+it('branches every subagent off one shared trunk into its first call', () => {
+  const { ctx, zones, elbows } = drawSpawn(6);
+  const pixels = zones.axis.width / 6;
+  expect(elbows).toHaveLength(2);
+  expect(new Set(elbows.map(([trunkX]) => trunkX)).size).toBe(1);
+  elbows.forEach(([trunkX, branchY, endX, endY, radius], i) => {
+    const child = zones.lanes[i + 1];
+    expect(trunkX).toBeCloseTo(zones.axis.x + pixels / 2, -1);
+    expect(endX).toBeCloseTo(zones.axis.x + pixels * (i + 1));
+    expect(branchY).toBe(endY);
+    expect(branchY).toBeGreaterThan(child?.y ?? Infinity);
+    expect(branchY).toBeLessThan((child?.y ?? 0) + zones.laneHeight);
+    expect(radius).toBe(10);
+    expect(ctx.lineTo).toHaveBeenCalledWith(endX, endY);
+  });
+});
+
+it('shrinks the elbow to fit when calls are packed together', () => {
+  for (const [trunkX, , endX, , radius] of drawSpawn(1200).elbows) {
+    expect(radius).toBeGreaterThanOrEqual(0);
+    expect(radius).toBeLessThanOrEqual(Math.abs(endX - trunkX));
+  }
+});
+
+it('keeps the branches when the spawning call is scrolled off to the left', () => {
+  const { zones, elbows } = drawSpawn(2, { start: 1 });
+  expect(elbows).toHaveLength(2);
+  for (const [trunkX] of elbows) expect(trunkX).toBeLessThan(zones.axis.x);
+});
+
+it('keeps the branches when the parent lane is scrolled off the top', () => {
+  const { zones, elbows } = drawSpawn(3, { height: 240, scrollY: 96 });
+  const parent = zones.lanes[0];
+  expect((parent?.y ?? 0) + zones.laneHeight).toBeLessThanOrEqual(zones.lanesArea.y);
+  expect(elbows).toHaveLength(2);
 });
