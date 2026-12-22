@@ -1,6 +1,6 @@
 # Adapter: OpenCode
 
-Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '1.2.0'`. Reads both the current and legacy OpenCode SQLite stores **read-only, WAL-aware** (`bun:sqlite` `readonly`; never `immutable=1`, which ignores the WAL and shows an empty database). `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up. The package also exposes a **metadata-only, CORE-representable** connector surface (`inventorySessions` / `retrieveSession` / `retrieveSessionParts`) that returns exactly the non-sensitive data the bundle path produces, for one session on demand — it never bypasses the CORE allowlist and never persists into CORE.
+Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '1.3.0'`. Reads both the current and legacy OpenCode SQLite stores **read-only, WAL-aware** (`bun:sqlite` `readonly`; never `immutable=1`, which ignores the WAL and shows an empty database). `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up. The package also exposes a **metadata-only, CORE-representable** connector surface (`inventorySessions` / `retrieveSession` / `retrieveSessionParts`) that returns exactly the non-sensitive data the bundle path produces, for one session on demand — it never bypasses the CORE allowlist and never persists into CORE.
 
 ## Location and layout
 
@@ -40,6 +40,8 @@ Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '1.2.0'
 | `location-switched` | `Step kind=harness` (`tool_name = 'location-switched'`) | `time.created` |
 | `synthetic` | skipped (injected content, not a turn) | — |
 | (other) | timestamps only; diagnostic `unknown-record-type` | `time.*` |
+
+**Token mapping.** `tokens.input` → `uncached_input`, `tokens.cache.read` → `cached_input`, `tokens.cache.write` → `cache_write`, `tokens.output + tokens.reasoning` → `output`, `tokens.reasoning` → `reasoning_output`. OpenCode keeps reasoning apart from output for every provider, while the contract defines it as a part of output (D5, D97).
 
 `session` / `session_v2` columns read: `id`, `project_id`, `parent_id`, `fork_session_id`, `directory`, `title`, `agent`, `model`, `version`, `cost`, `time_created`, `time_updated`, `time_suspended`, `tokens_*`. `parent_id` set → `relation='subagent'`; an explicitly matching parent subagent tool part supplies `spawn_call_id`; `fork_session_id` set (no parent) → `relation='fork'`, `forkedFrom = opencode:<origin>:<fork_session_id>`. `resumed = time_suspended != null`. `harness_version_first/last = version`. `mode`/`effort`/`git`/`initiator` are not stored per OpenCode session → those capabilities are not declared.
 

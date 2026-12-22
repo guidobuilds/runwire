@@ -31,6 +31,14 @@ function isoFromMs(ms: number | undefined): string | undefined {
   return new Date(ms).toISOString();
 }
 
+function outputWithReasoning(
+  output: number | undefined,
+  reasoning: number | undefined,
+): number | undefined {
+  if (output === undefined && reasoning === undefined) return undefined;
+  return (output ?? 0) + (reasoning ?? 0);
+}
+
 function pickMostFrequent(
   order: readonly string[],
   counts: Map<string, number>,
@@ -148,6 +156,7 @@ export async function computeBundle(input: ComputeSessionInput): Promise<Session
 
         const tokens = msg.data.tokens;
         if (tokens) {
+          const output = outputWithReasoning(tokens.output, tokens.reasoning);
           const step: Step = {
             sessionId: sourceId,
             seq: seq++,
@@ -158,7 +167,7 @@ export async function computeBundle(input: ComputeSessionInput): Promise<Session
             uncachedInput: tokens.input,
             cachedInput: tokens.cache?.read,
             cacheWrite: tokens.cache?.write,
-            output: tokens.output,
+            output,
             reasoningOutput: tokens.reasoning,
           };
           steps.push(step);
@@ -170,10 +179,7 @@ export async function computeBundle(input: ComputeSessionInput): Promise<Session
             tokenSums[f] = (tokenSums[f] ?? 0) + v;
           }
           if (modelId) {
-            modelOutputByName.set(
-              modelId,
-              (modelOutputByName.get(modelId) ?? 0) + (tokens.output ?? 0),
-            );
+            modelOutputByName.set(modelId, (modelOutputByName.get(modelId) ?? 0) + (output ?? 0));
           }
         }
 
@@ -290,13 +296,13 @@ export async function computeBundle(input: ComputeSessionInput): Promise<Session
     ? tokenSums.reasoningOutput
     : undefined;
 
+  const harnessOutput = outputWithReasoning(session.tokensOutput, session.tokensReasoning);
+
   if (
     (session.tokensInput !== undefined &&
       uncachedInput !== undefined &&
       session.tokensInput !== uncachedInput) ||
-    (session.tokensOutput !== undefined &&
-      output !== undefined &&
-      session.tokensOutput !== output) ||
+    (harnessOutput !== undefined && output !== undefined && harnessOutput !== output) ||
     (session.tokensReasoning !== undefined &&
       reasoningOutput !== undefined &&
       session.tokensReasoning !== reasoningOutput) ||

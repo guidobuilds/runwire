@@ -177,7 +177,7 @@ describe('computeBundle', () => {
     expect(bundle.session.depth).toBe(0);
     expect(bundle.session.relation).toBeUndefined();
     expect(bundle.session.uncachedInput).toBe(300);
-    expect(bundle.session.output).toBe(50);
+    expect(bundle.session.output).toBe(60);
     expect(bundle.session.reasoningOutput).toBe(10);
     expect(bundle.session.cachedInput).toBe(0);
     expect(bundle.session.cacheWrite).toBe(0);
