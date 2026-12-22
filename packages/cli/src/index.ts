@@ -160,12 +160,10 @@ async function main(argv: string[]): Promise<number> {
   return 2;
 }
 
-if (import.meta.main) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    async (e) => {
-      await streamOutput.err(`error: ${e instanceof Error ? e.message : String(e)}`);
-      process.exit(1);
-    },
-  );
-}
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  async (e) => {
+    await streamOutput.err(`error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  },
+);

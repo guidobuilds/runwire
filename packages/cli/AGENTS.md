@@ -1,6 +1,8 @@
 - Composition root (D76): the only package that knows which adapters exist. Imports
   `@runwire/core`, `@runwire/adapter-*`, `@runwire/orchestrator-*` and `@runwire/server`.
 - `src/adapters.ts` is the adapter registry — register a new harness there.
+- `src/index.ts` is only ever executed, never imported. Do not guard it with `import.meta.main`: Bun 1.4.5
+  reports `false` in Windows executables, and the binary would exit without running.
 - `src/web-root.ts` locates the web UI embedded in the release binary; from source it is `undefined`.
 - `runwire --version` reads the root `package.json`, the only place the version lives (D103).
 - `src/link-sources.ts` is the registry of orchestrators that link sessions (Orca).
