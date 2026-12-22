@@ -1,12 +1,13 @@
 import type { ApiSessionDetail, LanesResponse } from '@runwire/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import tree3 from '@/components/agent-lanes/fixtures/tree3.json';
 import { buildModel } from '@/components/agent-lanes/model';
+import { lanesResponse } from '@/components/agent-lanes/test-lanes';
 import { mockChildSummary, mockSessionDetail } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { mockProfileContextTree } from '@/mocks/session-profile';
@@ -28,7 +29,7 @@ function renderAt(path: string) {
 
 function captureProfileRequests(): URL[] {
   const requests: URL[] = [];
-  for (const endpoint of ['lanes', 'signals', 'timeline', 'events'] as const) {
+  for (const endpoint of ['lanes', 'signals', 'context', 'models', 'timeline', 'events'] as const) {
     server.use(
       http.get(`/api/sessions/:id/profile/${endpoint}`, ({ request }) => {
         requests.push(new URL(request.url));
@@ -47,33 +48,50 @@ const slashSessionDetail: ApiSessionDetail = {
   name: 'Slash Agent',
 };
 
+async function pageReady() {
+  await screen.findByRole('heading', { name: 'Cache hit rate' });
+  await screen.findByRole('list', { name: 'Signals' });
+  await screen.findByRole('heading', { name: 'Models' });
+  await screen.findByRole('button', { name: /Indicators/ });
+}
+
+async function openTab(name: string) {
+  await userEvent.click(await screen.findByRole('tab', { name }));
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('/sessions/$id route (session profile)', () => {
-  it('composes header, agent lanes menus, token chart, events table and signals accordion in that order', async () => {
+  it('orders the page from summary to detail', async () => {
     renderAt(`/sessions/${mockSessionDetail.id}`);
-
-    await screen.findByText('Harness signals');
-    await screen.findByRole('button', { name: /Indicators/ });
+    await pageReady();
     const text = document.body.textContent ?? '';
-    const iHeader = text.indexOf(mockSessionDetail.name);
-    const iGraph = text.indexOf('Indicators');
-    const iChart = text.indexOf('Token usage');
-    const iTable = text.indexOf('Events');
-    const iSignals = text.indexOf('Harness signals');
-
-    expect(iHeader).toBeGreaterThanOrEqual(0);
-    expect(iGraph).toBeGreaterThan(iHeader);
-    expect(iChart).toBeGreaterThan(iGraph);
-    expect(iTable).toBeGreaterThan(iChart);
-    expect(iSignals).toBeGreaterThan(iTable);
+    const positions = [
+      mockSessionDetail.name,
+      'Cache hit rate',
+      'Cache break',
+      'Execution',
+      'Used by',
+      'Tokens over time',
+    ].map((marker) => text.indexOf(marker));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((x, y) => x - y));
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Subagents',
+      'Tokens over time',
+      'Events',
+    ]);
   });
 
-  it('requests the default field/filter/pagination on load', async () => {
+  it('requests tab data only when its tab opens, with the default field and pagination', async () => {
     const requests = captureProfileRequests();
     renderAt(`/sessions/${mockSessionDetail.id}`);
 
-    await screen.findByText('Harness signals');
+    await pageReady();
+    expect(requests.some((url) => /timeline|events/.test(url.pathname))).toBe(false);
+    await openTab('Tokens over time');
+    await openTab('Events');
+    await screen.findByRole('button', { name: 'Event kind' });
 
     const timelineReq = requests.find((url) => url.pathname.endsWith('/profile/timeline'));
     expect(timelineReq?.searchParams.get('field')).toBe('output');
@@ -90,7 +108,9 @@ describe('/sessions/$id route (session profile)', () => {
     const user = userEvent.setup();
     const requests = captureProfileRequests();
     const { router } = renderAt(`/sessions/${mockSessionDetail.id}`);
-    await screen.findByText('Harness signals');
+    await pageReady();
+    await openTab('Tokens over time');
+    await screen.findByRole('combobox', { name: 'Token field' });
     const before = router.state.location.href;
     const countBefore = requests.length;
 
@@ -137,6 +157,7 @@ describe('/sessions/$id route (session profile)', () => {
     const requests = captureProfileRequests();
     renderAt(`/sessions/${mockSessionDetail.id}`);
 
+    await openTab('Events');
     await screen.findByRole('button', { name: 'Go to next page' });
     fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
 
@@ -150,7 +171,9 @@ describe('/sessions/$id route (session profile)', () => {
     const user = userEvent.setup();
     const requests = captureProfileRequests();
     const { router, history } = renderAt(`/sessions/${mockSessionDetail.id}?page=3`);
-    await screen.findByText('Harness signals');
+    await pageReady();
+    await openTab('Events');
+    await screen.findByRole('button', { name: 'Event kind' });
     const hrefBefore = router.state.location.href;
     const lengthBefore = history.length;
     const countBefore = requests.length;
@@ -177,10 +200,12 @@ describe('/sessions/$id route (session profile)', () => {
     ).toEqual([]);
   });
 
-  it('Refresh re-fetches every view', async () => {
+  it('Refresh re-fetches every visible view', async () => {
     const requests = captureProfileRequests();
     renderAt(`/sessions/${mockSessionDetail.id}`);
-    await screen.findByText('Harness signals');
+    await pageReady();
+    await openTab('Tokens over time');
+    await screen.findByRole('combobox', { name: 'Token field' });
 
     const countBefore = requests.length;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -189,11 +214,11 @@ describe('/sessions/$id route (session profile)', () => {
       const newViews = new Set(
         requests.slice(countBefore).map((url) => url.pathname.split('/').at(-1)),
       );
-      expect(newViews).toEqual(new Set(['lanes', 'signals', 'timeline', 'events']));
+      expect(newViews).toEqual(new Set(['lanes', 'signals', 'context', 'models', 'timeline']));
     });
   });
 
-  it('collapses from the label column and opens a tooltip node with search reset', async () => {
+  it('collapses from the label column and opens a pinned subagent with search reset', async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const originalWidth = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
@@ -241,14 +266,15 @@ describe('/sessions/$id route (session profile)', () => {
     const model = buildModel(tree3 as LanesResponse);
     const first = model.byId.get(child.id)?.cols[0];
     if (!first) throw new Error('fixture needs a child call');
-    const move = new MouseEvent('pointermove', {
-      bubbles: true,
+    const point = {
       clientX: 168 + ((first.index + 0.5) / model.callCount) * 720,
       clientY: 26 + 30 + 15,
+    };
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     });
-    fireEvent(canvas, move);
-    const tooltip = await screen.findByRole('tooltip');
-    await user.click(within(tooltip).getByRole('button', { name: 'Open' }));
+    fireEvent.click(canvas, point);
+    await user.click(await screen.findByRole('button', { name: 'Open subagent profile' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/sessions/${mockChildSummary.id}`);
@@ -256,17 +282,64 @@ describe('/sessions/$id route (session profile)', () => {
     expect(router.state.location.search).toEqual({});
   });
 
-  it('shows "Session not found." for a 404 response, panels not mounted', async () => {
+  it('explains a missing session and looks again after a scan', async () => {
+    let imported = false;
     server.use(
       http.get('/api/sessions/:id', () =>
-        HttpResponse.json({ error: 'session not found' }, { status: 404 }),
+        imported
+          ? HttpResponse.json({ session: mockSessionDetail })
+          : HttpResponse.json({ error: 'session not found' }, { status: 404 }),
       ),
     );
-
     renderAt('/sessions/does-not-exist');
+    expect(await screen.findByRole('heading', { name: 'Session not found' })).toBeInTheDocument();
+    expect(screen.queryByText('Cache hit rate')).not.toBeInTheDocument();
+    imported = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Scan for sessions' }));
+    expect(
+      await screen.findByRole('heading', { name: mockSessionDetail.name }),
+    ).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText('Session not found.')).toBeInTheDocument();
-    expect(screen.queryByText('Harness signals')).not.toBeInTheDocument();
+  it('replaces the panels with an explanation when no model was called', async () => {
+    const { tree } = mockProfileContextTree;
+    server.use(
+      http.get('/api/sessions/:id/profile/context', () =>
+        HttpResponse.json({
+          ...mockProfileContextTree,
+          tree: { ...tree, metrics: { ...tree.metrics, calls: 0, observedCalls: 0 } },
+          descendants: [],
+        }),
+      ),
+    );
+    renderAt(`/sessions/${mockSessionDetail.id}`);
+    expect(
+      await screen.findByRole('heading', { name: 'No model calls in this session' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Cache hit rate')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('pins the call named in the URL', async () => {
+    server.use(
+      http.get('/api/sessions/:id/profile/lanes', () =>
+        HttpResponse.json(
+          lanesResponse([
+            {
+              id: mockSessionDetail.id,
+              calls: [
+                { minute: 0, seq: 3 },
+                { minute: 1, seq: 8 },
+              ],
+            },
+          ]),
+        ),
+      ),
+    );
+    renderAt(`/sessions/${mockSessionDetail.id}?call=8`);
+    expect(await screen.findByRole('complementary', { name: 'Call details' })).toHaveTextContent(
+      '#2',
+    );
   });
 
   it('round-trips a session id containing a literal slash', async () => {
@@ -285,34 +358,18 @@ describe('/sessions/$id route (session profile)', () => {
     expect(router.state.location.pathname).toBe(`/sessions/${encodeURIComponent(SLASH_ID)}`);
   });
 
-  it('mounts the subagent context table after agent lanes and before the token chart', async () => {
-    renderAt(`/sessions/${mockSessionDetail.id}`);
-
-    await screen.findByText('Harness signals');
-    await screen.findByText('Subagent context');
-    await screen.findByRole('button', { name: /Indicators/ });
-
-    const text = document.body.textContent ?? '';
-    const iGraph = text.indexOf('Indicators');
-    const iContext = text.indexOf('Subagent context');
-    const iChart = text.indexOf('Token usage');
-    expect(iGraph).toBeGreaterThanOrEqual(0);
-    expect(iContext).toBeGreaterThan(iGraph);
-    expect(iChart).toBeGreaterThan(iContext);
-  });
-
-  it('omits the context table when the subtree has no descendants', async () => {
-    let calls = 0;
+  it('drops the Subagents tab when the tree has a single session', async () => {
     server.use(
-      http.get('/api/sessions/:id/profile/context', () => {
-        calls += 1;
-        return HttpResponse.json({ ...mockProfileContextTree, descendants: [] });
-      }),
+      http.get('/api/sessions/:id/profile/context', () =>
+        HttpResponse.json({ ...mockProfileContextTree, descendants: [] }),
+      ),
     );
-
     renderAt(`/sessions/${mockSessionDetail.id}`);
-    await screen.findByText('Harness signals');
-    await waitFor(() => expect(calls).toBeGreaterThanOrEqual(1));
-    expect(screen.queryByText('Subagent context')).not.toBeInTheDocument();
+    await pageReady();
+    expect(screen.queryByRole('tab', { name: 'Subagents' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tokens over time' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 });

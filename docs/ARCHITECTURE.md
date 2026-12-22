@@ -246,7 +246,7 @@ Space on a focused date works the same way — switches every date in that one
 column to the exact local date+time, and activating again switches it back.
 Hover never changes the format, and the column's mode stays put while the
 table is mounted (refetches included) but is intentionally not persisted
-across reloads. The profile header's `Started`/`Ended` keep the older per-cell
+across reloads. The profile header's `Started` keeps the older per-cell
 interaction: hovering one temporarily reveals the exact local date+time, and
 clicking pins that single field until it is clicked again. One shared page
 clock keeps every relative date current, and null/invalid values render an em

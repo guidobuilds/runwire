@@ -1,8 +1,10 @@
 import type { Database } from 'bun:sqlite';
 import { type ModelOverride, resolveModelCatalog } from '../models/catalog';
+import { isReportedCall, promptTokens, readCacheBreaks, stepKey } from './call-facts';
 import { profileScopeCte, profileScopeParams } from './profile-scope';
 import type {
   LaneAgent,
+  LaneCacheBreak,
   LaneCallKind,
   LaneCalls,
   LaneEvent,
@@ -32,6 +34,7 @@ type StepRow = {
   cached_input: number | null;
   cache_write: number | null;
   output: number | null;
+  reasoning_output: number | null;
   compaction_trigger: string | null;
   pre_tokens: number | null;
   post_tokens: number | null;
@@ -51,6 +54,7 @@ const STEPS_SQL = `
   SELECT st.session_id, st.seq, st.at, st.kind, m.name AS model, m.provider AS model_provider,
     st.tool_category, st.call_id, st.error,
     st.uncached_input, st.cached_input, st.cache_write, st.output,
+    st.reasoning_output,
     st.compaction_trigger, st.pre_tokens, st.post_tokens, st.from_value, st.to_value
   FROM steps st
   JOIN profile_scope ps ON ps.id = st.session_id
@@ -89,7 +93,12 @@ function emptyCalls(): LaneCalls {
     at: [],
     model: [],
     promptInput: [],
+    uncachedInput: [],
+    cachedInput: [],
+    cacheWrite: [],
     output: [],
+    reasoningOutput: [],
+    cacheBreak: [],
     kind: [],
     tools: [],
     mechanical: [],
@@ -105,38 +114,53 @@ function assemble(
   rows: readonly StepRow[],
   children: ReadonlyMap<string, string[]>,
   modelIndex: (name: string | null, provider: string | null) => number,
+  breaks: ReadonlyMap<string, LaneCacheBreak>,
 ): { calls: LaneCalls; excluded: number } {
   const calls = emptyCalls();
   let current: number | null = null;
   let excluded = 0;
   let pending: LaneEvent[] = [];
+  let unreported: (StepRow & { at: string }) | null = null;
+  const place = (row: StepRow & { at: string }): number => {
+    const reported = isReportedCall(row);
+    const hasPrompt = promptTokens(row) !== null;
+    calls.seq.push(row.seq);
+    calls.at.push(row.at);
+    calls.model.push(modelIndex(row.model, row.model_provider));
+    calls.promptInput.push(promptTokens(row));
+    calls.uncachedInput.push(hasPrompt ? row.uncached_input : null);
+    calls.cachedInput.push(hasPrompt ? row.cached_input : null);
+    calls.cacheWrite.push(hasPrompt ? row.cache_write : null);
+    calls.output.push(reported ? row.output : null);
+    calls.reasoningOutput.push(reported ? row.reasoning_output : null);
+    calls.cacheBreak.push(breaks.get(stepKey(row.session_id, row.seq)) ?? null);
+    calls.kind.push('reply');
+    calls.tools.push(0);
+    calls.mechanical.push(false);
+    calls.failed.push(0);
+    calls.mcp.push(0);
+    calls.skill.push(0);
+    calls.spawns.push(null);
+    calls.events.push(pending.length === 0 ? null : pending);
+    pending = [];
+    return calls.seq.length - 1;
+  };
   for (const row of rows) {
     if (row.kind === 'call') {
       current = null;
-      if (row.at === null) excluded += 1;
-      const hasInput =
-        row.uncached_input !== null || row.cached_input !== null || row.cache_write !== null;
-      if (row.at === null || (!hasInput && row.output === null)) continue;
-      current = calls.seq.length;
-      calls.seq.push(row.seq);
-      calls.at.push(row.at);
-      calls.model.push(modelIndex(row.model, row.model_provider));
-      calls.promptInput.push(
-        hasInput
-          ? (row.uncached_input ?? 0) + (row.cached_input ?? 0) + (row.cache_write ?? 0)
-          : null,
-      );
-      calls.output.push(row.output);
-      calls.kind.push('reply');
-      calls.tools.push(0);
-      calls.mechanical.push(false);
-      calls.failed.push(0);
-      calls.mcp.push(0);
-      calls.skill.push(0);
-      calls.spawns.push(null);
-      calls.events.push(pending.length === 0 ? null : pending);
-      pending = [];
+      unreported = null;
+      if (row.at === null) {
+        excluded += 1;
+        continue;
+      }
+      const timed = { ...row, at: row.at };
+      if (isReportedCall(row)) current = place(timed);
+      else unreported = timed;
     } else if (row.kind === 'tool') {
+      if (current === null && unreported !== null) {
+        current = place(unreported);
+        unreported = null;
+      }
       if (current === null) continue;
       const count = calls.tools[current] ?? 0;
       calls.tools[current] = count + 1;
@@ -222,6 +246,12 @@ export function readProfileLanes(
     modelIndices.set(key, index);
     return index;
   };
+  const breaks = new Map<string, LaneCacheBreak>(
+    readCacheBreaks(db, sessionId, query.scope).map(({ sessionId: id, seq, ...facts }) => [
+      stepKey(id, seq),
+      facts,
+    ]),
+  );
   const agents: LaneAgent[] = [];
   const visited = new Set<string>();
   const stack = [{ node: root, depth: 0 }];
@@ -236,6 +266,7 @@ export function readProfileLanes(
       bySession.get(node.id) ?? [],
       spawns.get(node.id) ?? new Map(),
       modelIndex,
+      breaks,
     );
     agents.push({
       id: node.id,

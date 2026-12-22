@@ -1,94 +1,97 @@
-import type { LanesResponse } from '@runwire/core';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import short from './fixtures/short.json';
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { LaneTooltip } from './lane-tooltip';
-import { buildModel } from './model';
+import { lanesModel } from './test-lanes';
 
-function fixture(idle = 17 * 60 * 60_000) {
-  const data = structuredClone(short) as LanesResponse;
-  const agent = data.agents[0];
-  const model = data.models[0];
-  if (!agent || !model) throw new Error('missing fixture');
-  agent.id = 'private-session-id';
-  agent.agentType = 'namespace:worker';
-  model.contextWindow = 400_000;
-  agent.calls.at[0] = '2026-01-01T00:00:00Z';
-  agent.calls.at[1] = new Date(Date.parse(agent.calls.at[0]) + idle).toISOString();
-  agent.calls.promptInput[1] = 250_000;
-  agent.calls.model[1] = 0;
-  agent.calls.failed[1] = 0;
-  agent.calls.mcp[1] = 0;
-  agent.calls.skill[1] = 0;
-  agent.calls.spawns[1] = [];
-  agent.calls.kind[1] = 'exec';
-  agent.calls.tools[1] = 2;
-  agent.calls.events[1] = [
-    { kind: 'compaction', trigger: 'auto', preTokens: 300_000, postTokens: 250_000 },
-  ];
-  for (let i = 2; i < agent.calls.at.length; i++) {
-    agent.calls.at[i] = new Date(Date.parse(agent.calls.at[1]) + i * 1000).toISOString();
-  }
-  return buildModel(data);
+const model = lanesModel([
+  {
+    id: 'private-session-id',
+    calls: [
+      { minute: 0, promptInput: 40_000, output: 500 },
+      {
+        minute: 30,
+        promptInput: 50_000,
+        cachedInput: 5_000,
+        cacheWrite: 45_000,
+        output: 2_000,
+        kind: 'agent',
+        spawns: ['child'],
+        failed: 1,
+        tools: 2,
+        cacheBreak: { rereadTokens: 35_000, pauseMs: 1_800_000, modelChanged: true },
+        events: [
+          { kind: 'model-change', from: 'claude-haiku-5', to: 'claude-opus-5' },
+          { kind: 'compaction', trigger: 'auto', preTokens: 180_000, postTokens: 50_000 },
+        ],
+      },
+      { minute: 60, promptInput: null, output: null, model: 2 },
+    ],
+  },
+  {
+    id: 'child',
+    parentId: 'private-session-id',
+    agentType: 'namespace:worker',
+    calls: [{ minute: 31 }, { minute: 32 }],
+  },
+]);
+
+function show(column: number, options: { agentId?: string; endColumn?: number } = {}) {
+  const view = render(
+    <LaneTooltip model={model} agentId="private-session-id" column={column} {...options} />,
+  );
+  return { ...view, tooltip: screen.queryByRole('tooltip') };
 }
 
 describe('LaneTooltip', () => {
-  it('formats metadata, suppresses zeros, and exposes an interactive Open action', () => {
-    const model = fixture();
-    const open = vi.fn();
-    render(
-      <LaneTooltip
-        model={model}
-        agentId="private-session-id"
-        column={1}
-        x={200}
-        y={50}
-        onOpenNode={open}
-      />,
-    );
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip).toHaveTextContent('main · namespace:worker');
-    expect(tooltip).toHaveTextContent('Calls #2–#2');
-    expect(tooltip).toHaveTextContent('62.5% · 250k');
-    expect(tooltip).toHaveTextContent('window 400k');
-    expect(tooltip).toHaveTextContent('exec 2');
-    expect(tooltip).toHaveTextContent('Previous idle: 17h');
-    expect(tooltip).toHaveTextContent('Model: claude-opus-5-5');
-    expect(tooltip).toHaveTextContent('Compaction (auto): 300k pre-tokens → 250k post-tokens');
+  it('states what happened first, then where the prompt came from', () => {
+    const { tooltip } = show(1);
+    expect(tooltip).toHaveTextContent('Subagent ×2');
+    expect(tooltip).toHaveTextContent('#2');
+    expect(tooltip).toHaveTextContent('Re-read 35k after a 30m pause with a model change');
+    expect(tooltip).toHaveTextContent('1 of 2 tool calls failed');
+    expect(tooltip).toHaveTextContent('Launched worker');
+    expect(tooltip).toHaveTextContent('Model changed: claude-haiku-5 → claude-opus-5');
+    expect(tooltip).toHaveTextContent('Compacted automatically: 180k → 50k');
+    expect(tooltip).toHaveTextContent('From cache5k 10.0%');
+    expect(tooltip).toHaveTextContent('Not from cache45k');
+    expect(tooltip).toHaveTextContent('Output2k');
+    expect(tooltip).toHaveTextContent('Context used25.0% of 200k');
     expect(tooltip).not.toHaveTextContent('private-session-id');
-    expect(tooltip).not.toHaveTextContent('Failures:');
-    expect(tooltip).not.toHaveTextContent('0 MCP');
-    expect(tooltip).toHaveStyle({ pointerEvents: 'auto' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    expect(open).toHaveBeenCalledWith('private-session-id');
   });
 
-  it('preserves waiting and inactive gap explanations', () => {
-    const model = fixture();
-    const agent = model.agents[0];
-    if (!agent) throw new Error('missing agent');
-    const sparse = {
-      ...model,
-      byId: new Map([[agent.id, { ...agent, cols: agent.cols.filter((col) => col.index !== 1) }]]),
-    };
-    const props = { agentId: agent.id, column: 1, x: 0, y: 0, onOpenNode: vi.fn() };
-    const { rerender } = render(<LaneTooltip {...props} model={sparse} />);
-    expect(screen.getByRole('tooltip')).toHaveTextContent('waiting, another agent is running');
-    rerender(<LaneTooltip {...props} model={model} column={model.callCount + 1} />);
-    expect(screen.getByRole('tooltip')).toHaveTextContent('not running');
+  it('is read-only and never captures the pointer', () => {
+    const { tooltip } = show(1);
+    expect(tooltip).toHaveClass('pointer-events-none');
+    expect(within(tooltip as HTMLElement).queryByRole('button')).toBeNull();
   });
 
-  it.each([0, 3_000, 30 * 60_000])('hides idle at or below 30 minutes (%s)', (idle) => {
-    render(
-      <LaneTooltip
-        model={fixture(idle)}
-        agentId="private-session-id"
-        column={1}
-        x={200}
-        y={50}
-        onOpenNode={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole('tooltip')).not.toHaveTextContent('Previous idle');
+  it('says what a call did not report instead of showing zeros', () => {
+    const { tooltip } = show(4);
+    expect(tooltip).toHaveTextContent('PromptNot reported');
+    expect(tooltip).toHaveTextContent('OutputNot reported');
+    expect(tooltip).not.toHaveTextContent('From cache');
+  });
+
+  it('sums a group of calls and counts what is notable in it', () => {
+    const { tooltip } = show(0, { endColumn: 4 });
+    expect(tooltip).toHaveTextContent('3 calls');
+    expect(tooltip).toHaveTextContent('#1–5');
+    expect(tooltip).toHaveTextContent('1 cache break in this group');
+    expect(tooltip).toHaveTextContent('1 failed call in this group');
+    expect(tooltip).toHaveTextContent('1 subagent launch in this group');
+    expect(tooltip).toHaveTextContent('Exec 2, Subagent 1');
+    expect(tooltip).toHaveTextContent('Peak context25.0%');
+    expect(tooltip).toHaveTextContent('2 models · zoom in to separate');
+  });
+
+  it('explains why a lane has no call at that point', () => {
+    expect(show(2).tooltip).toHaveTextContent('Waiting');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Running1 subagent');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Calls meanwhile2');
+  });
+
+  it('renders nothing before the first call or for an unknown agent', () => {
+    expect(show(0, { agentId: 'child' }).tooltip).toBeNull();
+    expect(show(0, { agentId: 'missing' }).tooltip).toBeNull();
   });
 });

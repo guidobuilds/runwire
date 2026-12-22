@@ -15,19 +15,23 @@ params:path {
 }
 
 docs {
-  Prompt-context pressure for a session. Accepts NO query parameters (any
-  parameter, `scope` included, is a `400` naming it).
+  Token, cost and time summary of a session and its subagents. Accepts NO query
+  parameters (any parameter, `scope` included, is a `400` naming it).
 
-  Returns `{ view: "context", sessionId, own, tree, descendants }`. `own` covers
-  the session's own `kind='call'` steps; `tree` pools the same rows across the
-  whole recursive subtree. Each metric object is
-  `{ observedCalls, promptInput, avgPromptInput, p95PromptInput, peakPromptInput,
-  cacheReadShare }`.
+  Returns `{ view: "context", sessionId, own, subagents, tree, activeMs,
+  elapsedMs, lineage, descendants }`. `own` is the session itself, `subagents`
+  every descendant and `tree` both, each as `{ metrics, cost }`.
 
-  A call is observable when at least one of `uncached_input` / `cached_input` /
-  `cache_write` is present; missing categories then count as 0, and an all-NULL
-  prompt-input call is excluded. Every metric field is `null` when `observedCalls`
-  is 0; `cacheReadShare` is additionally `null` at a zero prompt-input denominator.
+  `metrics` is `{ calls, observedCalls, promptInput, avgPromptInput,
+  p95PromptInput, peakPromptInput, cacheReadShare, uncachedInput, cachedInput,
+  cacheWrite, output, reasoningOutput }`. Calls without prompt or output tokens
+  are excluded. Prompt fields are `null` when `observedCalls` is 0.
+
+  `cost` is `{ costUsd, reportedSessions, totalSessions }`; when fewer sessions
+  report than exist, `costUsd` is a minimum.
+
+  `lineage` is `null` for a root session. Otherwise it is `{ ancestors,
+  launchedBy, outputShare, notFromCacheShare }`.
 
   `descendants` carries one own-only row per descendant, ordered depth-first
   parent-before-child (siblings by `startedAt` ASC, NULL first, then id). A

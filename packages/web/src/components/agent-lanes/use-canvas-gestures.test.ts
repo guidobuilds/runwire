@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useCanvasGestures } from './use-canvas-gestures';
+import { type CanvasGestureOptions, useCanvasGestures } from './use-canvas-gestures';
 
 let canvas: HTMLCanvasElement;
 let frames: Map<number, FrameRequestCallback>;
@@ -34,7 +34,8 @@ function wheel(init: WheelEventInit) {
   });
   return event;
 }
-function setup(fullscreen = false) {
+const fixedExtent = () => ({ laneHeight: 30, areaHeight: 320, maxScrollY: 300 });
+function setup(fullscreen = false, measure: CanvasGestureOptions['measure'] = fixedExtent) {
   const draw = vi.fn();
   let renders = 0;
   const hook = renderHook(() => {
@@ -44,7 +45,7 @@ function setup(fullscreen = false) {
       width: 800,
       height: 600,
       callCount: 100,
-      maxScrollY: 300,
+      measure,
       fullscreen,
       onDraw: draw,
     });
@@ -127,4 +128,19 @@ it('handles focused keyboard, double-click fit and two-axis pointer drag', () =>
   key('+');
   key('0');
   expect(result.current.stateRef.current.view.span).toBe(100);
+});
+
+it('keeps the lane under the pointer in place while zoom changes the lane height', () => {
+  const measure: CanvasGestureOptions['measure'] = ({ span }) => {
+    const laneHeight = span < 100 ? 60 : 30;
+    return { laneHeight, areaHeight: 320, maxScrollY: laneHeight * 40 - 320 };
+  };
+  const { result } = setup(false, measure);
+  act(() => result.current.pan(0, 90));
+  const pointerY = 26 + 105;
+  const laneBefore = (90 + 105) / 30;
+  act(() => result.current.zoom(2, 316, pointerY));
+  expect((result.current.stateRef.current.scrollY + 105) / 60).toBe(laneBefore);
+  act(() => result.current.zoom(0.5, 316, pointerY));
+  expect(result.current.stateRef.current.scrollY).toBe(90);
 });

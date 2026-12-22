@@ -1,12 +1,13 @@
 import type { LaneModelData, ModelAgent } from '../model';
-import type { Viewport } from '../viewport';
+import { ppc, type Viewport } from '../viewport';
+import { laneHeightAt, MIN_LANE_HEIGHT } from './lane-geometry';
 
 export const LABEL_WIDTH = 168;
 export const AXIS_HEIGHT = 26;
-export const LANE_HEIGHT = 30;
 export const CONTEXT_HEIGHT = 92;
 export const NAVIGATOR_HEIGHT = 30;
 export const SCROLLBAR_WIDTH = 12;
+export const INLINE_LANES_HEIGHT = 320;
 export type Rect = { x: number; y: number; width: number; height: number };
 export type LayoutOptions = { fullscreen?: boolean; collapsed?: ReadonlySet<string> };
 export type LanePlacement = { agent: ModelAgent; y: number; hidden: number };
@@ -23,9 +24,14 @@ export type Layout = {
   scrollbar: Rect | null;
   thumb: Rect | null;
   lanes: LanePlacement[];
+  laneHeight: number;
   scrollY: number;
   maxScrollY: number;
 };
+
+export function plotWidth(width: number): number {
+  return Math.max(0, width - LABEL_WIDTH - SCROLLBAR_WIDTH);
+}
 
 export function layout(
   width: number,
@@ -36,7 +42,6 @@ export function layout(
   options: LayoutOptions = {},
 ): Layout {
   width = Math.max(0, width);
-  height = Math.max(0, height);
   const lanes: LanePlacement[] = [];
   const hiddenBy = new Map<string, LanePlacement>();
   for (const agent of model.agents) {
@@ -50,36 +55,47 @@ export function layout(
     lanes.push(placement);
     if (options.collapsed?.has(agent.id)) hiddenBy.set(agent.id, placement);
   }
-  const available = Math.max(0, height - AXIS_HEIGHT - CONTEXT_HEIGHT - NAVIGATOR_HEIGHT);
-  const laneHeight = options.fullscreen
-    ? available
-    : Math.min(available, Math.min(10, lanes.length) * LANE_HEIGHT);
-  const maxScrollY = Math.max(0, lanes.length * LANE_HEIGHT - laneHeight);
+  const chart = plotWidth(width);
+  const available = options.fullscreen
+    ? Math.max(0, height - AXIS_HEIGHT - CONTEXT_HEIGHT - NAVIGATOR_HEIGHT)
+    : INLINE_LANES_HEIGHT;
+  const laneHeight = laneHeightAt(
+    ppc(view, chart),
+    options.fullscreen ? available / Math.max(1, lanes.length) : MIN_LANE_HEIGHT,
+  );
+  const contentHeight = lanes.length * laneHeight;
+  const areaHeight = Math.min(available, contentHeight);
+  const contextHeight = CONTEXT_HEIGHT + (options.fullscreen ? available - areaHeight : 0);
+  const maxScrollY = Math.max(0, contentHeight - areaHeight);
   scrollY = Math.max(0, Math.min(maxScrollY, scrollY));
-  const scrollbarWidth = maxScrollY > 0 ? Math.min(width, SCROLLBAR_WIDTH) : 0;
   const labelWidth = Math.min(width, LABEL_WIDTH);
-  const plotWidth = Math.max(0, width - labelWidth - scrollbarWidth);
-  const axis = { x: labelWidth, y: 0, width: plotWidth, height: AXIS_HEIGHT };
-  const lanesArea = { ...axis, y: AXIS_HEIGHT, height: laneHeight };
-  const labels = { x: 0, y: AXIS_HEIGHT, width: labelWidth, height: laneHeight };
-  const context = { ...axis, y: AXIS_HEIGHT + laneHeight, height: CONTEXT_HEIGHT };
-  const navigator = { ...axis, y: context.y + CONTEXT_HEIGHT, height: NAVIGATOR_HEIGHT };
-  const scrollbar = scrollbarWidth
-    ? { x: width - scrollbarWidth, y: AXIS_HEIGHT, width: scrollbarWidth, height: laneHeight }
-    : null;
+  const axis = { x: labelWidth, y: 0, width: chart, height: AXIS_HEIGHT };
+  const lanesArea = { ...axis, y: AXIS_HEIGHT, height: areaHeight };
+  const labels = { x: 0, y: AXIS_HEIGHT, width: labelWidth, height: areaHeight };
+  const context = { ...axis, y: AXIS_HEIGHT + areaHeight, height: contextHeight };
+  const navigator = { ...axis, y: context.y + contextHeight, height: NAVIGATOR_HEIGHT };
+  const scrollbar =
+    maxScrollY > 0
+      ? {
+          x: width - SCROLLBAR_WIDTH,
+          y: AXIS_HEIGHT,
+          width: SCROLLBAR_WIDTH,
+          height: areaHeight,
+        }
+      : null;
   const thumbHeight = Math.min(
-    laneHeight,
-    Math.max(20, laneHeight ** 2 / (lanes.length * LANE_HEIGHT)),
+    areaHeight,
+    Math.max(20, areaHeight ** 2 / Math.max(1, contentHeight)),
   );
   const thumb = scrollbar
     ? {
         ...scrollbar,
-        y: scrollbar.y + (scrollY / maxScrollY) * (laneHeight - thumbHeight),
+        y: scrollbar.y + (scrollY / maxScrollY) * (areaHeight - thumbHeight),
         height: thumbHeight,
       }
     : null;
   lanes.forEach((lane, index) => {
-    lane.y = AXIS_HEIGHT + index * LANE_HEIGHT - scrollY;
+    lane.y = AXIS_HEIGHT + index * laneHeight - scrollY;
   });
   return {
     width,
@@ -89,11 +105,12 @@ export function layout(
     axis,
     lanesArea,
     context,
-    contextLabels: { x: 0, y: context.y, width: labelWidth, height: CONTEXT_HEIGHT },
+    contextLabels: { x: 0, y: context.y, width: labelWidth, height: contextHeight },
     navigator,
     scrollbar,
     thumb,
     lanes,
+    laneHeight,
     scrollY,
     maxScrollY,
   };

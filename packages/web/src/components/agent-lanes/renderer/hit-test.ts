@@ -1,4 +1,4 @@
-import { LANE_HEIGHT, type Layout, type Rect } from './layout';
+import type { Layout, Rect } from './layout';
 
 export type Hit = {
   zone: 'label' | 'axis' | 'lane' | 'context' | 'navigator' | 'scrollbar' | 'outside';
@@ -26,7 +26,8 @@ export function hitTest(x: number, y: number, layout: Layout): Hit {
     hit.zone = zone;
     if (zone === 'label' || zone === 'lane') {
       hit.lane =
-        layout.lanes.find((lane) => y >= lane.y && y < lane.y + LANE_HEIGHT)?.agent.id ?? null;
+        layout.lanes.find((lane) => y >= lane.y && y < lane.y + layout.laneHeight)?.agent.id ??
+        null;
     }
     if (zone === 'axis' || zone === 'lane' || zone === 'context') {
       hit.column = Math.floor(layout.view.start + ((x - rect.x) / rect.width) * layout.view.span);

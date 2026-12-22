@@ -1,7 +1,8 @@
 import type { LaneColumn } from './model';
 
 export type Viewport = { start: number; span: number };
-export const MIN_SPAN = 12;
+export const MIN_SPAN = 6;
+export const MIN_FIT_SPAN = 12;
 
 export function ppc(view: Viewport, width: number): number {
   return width / view.span;
@@ -12,7 +13,7 @@ export function xOf(view: Viewport, width: number, callIndex: number): number {
 }
 
 export function clamp(view: Viewport, callCount: number): Viewport {
-  const total = Math.max(MIN_SPAN, callCount);
+  const total = Math.max(MIN_FIT_SPAN, callCount);
   const span = Math.max(MIN_SPAN, Math.min(total, view.span));
   return { start: Math.max(0, Math.min(total - span, view.start)), span };
 }
@@ -34,7 +35,7 @@ export function pan(view: Viewport, delta: number, callCount: number): Viewport 
 }
 
 export function fitView(callCount: number): Viewport {
-  return { start: 0, span: Math.max(MIN_SPAN, callCount) };
+  return { start: 0, span: Math.max(MIN_FIT_SPAN, callCount) };
 }
 
 export function bucketSize(pixelsPerCall: number): number {
@@ -49,6 +50,7 @@ export type LaneBucket = {
   tier: LaneColumn['tier'];
   maxContextPercent: number | null;
   maxPromptInput: number | null;
+  cacheBreak: boolean;
 };
 
 function dominant<T>(values: T[]): T | undefined {
@@ -87,6 +89,7 @@ export function bucket(cols: readonly LaneColumn[], size: number): LaneBucket[] 
     tier: dominant(group.map((c) => c.tier)) ?? null,
     maxContextPercent: maximum(group.map((c) => c.contextPercent)),
     maxPromptInput: maximum(group.map((c) => c.promptInput)),
+    cacheBreak: group.some((c) => c.cacheBreak !== null),
   }));
 }
 

@@ -77,6 +77,20 @@ Numbered `D<n>`; numbers are stable. Only decisions still in force are listed; t
 | 89 | Fork links only to imported sessions | A Pi 1.5.0 header `parentSession` (fork/clone) becomes `relation: 'fork'` + `forkedFrom` **only when** its basename uuid is one of the sessions this adapter is importing (its own parents plus every child candidate, both enumerated before the first bundle so the uuid set is complete). Otherwise the session imports as a root with an info `unresolved-parent-session` (count only; the referenced path never enters a bundle) and no relation. Rationale: in shapes B/C the referenced uuid can belong to a `pi:` session this adapter deliberately does not own (D88), so linking it would claim another harness's row; a link to a row that is never imported is worse than an honest diagnostic. Contrast Pi, which keeps linking unconditionally because there the parent file is always Pi's own ([adapters/pi.md §5.3](adapters/pi.md)). |
 | 90 | 4.x metadata: secondary receipt linkage and bounded published-state marker | (a) `gentle-pi.review-reminder-receipt/v1` entries with `data.source === 'subagent'` are a **secondary** spawn-identity source, used only where the parent's `gentleAgents` `toolResult` supplied no `spawnCallId` for that task id; the primary identity always wins. A receipt-derived link emits `receipt-spawn-link` (info, count only), so a weaker link is visible without being named. No cross-read is added: a `pi:` parent is never opened (D88). (b) `gentle-agents.published-state` is projected as a **bounded presence marker** — `schema`, `recordedAt`, `authority` values plus `aliases` presence-only (an empty projection rule collapses every alias id); `state` prose, `ownerReply`, `sessionId` and `cwd` are never read. The projection mechanism is per key, not per `customType`, so only keys that are metadata under every observed customType are projected at all; a per-customType projection would be a separate change. |
 
+## Session profile redesign (2026-12-22)
+
+Definitions and edge cases: [session-profile-redesign.md](session-profile-redesign.md).
+
+| # | Topic | Decision |
+|---|---|---|
+| 91 | Profile headline | Cache hit rate, weighted by tokens and with cache write in the denominator, always next to the tokens that did not come from cache and the cache breaks. The large figure covers the session plus its subagents, with one row for each part. |
+| 92 | Cache break | One rule in core shared by signals, lanes and events: previous prompt ≥ 20,000 tokens and ≥ 50 % cached, current prompt ≥ 80 % of it, current cached input < 50 % of it. Compactions reset it. The UI states the pause and the model change next to it and claims no cause (D52). |
+| 93 | Cost | Sum of what the sessions in the tree reported. A stored `0` with output tokens is not reported. A partial sum is shown as a minimum with the count. Never estimated. |
+| 94 | Active time | Gaps of up to five minutes between steps, merged across parallel agents, plus time covered by running tools (at most 60 minutes per call, none for tools that wait for the user). Elapsed time is secondary. |
+| 95 | Zero-token calls | A call with no prompt input and no output is a harness echo and counts nowhere. Lanes keep the ones a tool step attaches to. |
+| 96 | Lanes | Lane height follows zoom (30–96 px) and adds the cached/new bar and then text. Hover only reads; a click opens the call in a side panel. |
+| 97 | OpenCode reasoning | OpenCode stores reasoning apart from output. The adapter stores `output + reasoning` as `output` so D5 holds; mapping 1.3.0 re-imports existing sessions (D82). |
+
 ## Proposed (not implemented)
 
 - **Widen `Step.error` to `call` steps** so a failed API call can carry `error` directly instead of a

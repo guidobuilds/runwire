@@ -1,4 +1,11 @@
 import type { Database, SQLQueryBindings } from 'bun:sqlite';
+import {
+  type CallTokensRow,
+  isReportedCall,
+  promptTokens,
+  readCacheBreaks,
+  stepKey,
+} from './call-facts';
 import { resolveMcpIdentity } from './profile-mcp';
 import { profileScopeCte, profileScopeParams, readProfileScopeNodes } from './profile-scope';
 import type {
@@ -28,6 +35,8 @@ type EventRow = {
   action: EventAction;
   subject: string | null;
 };
+
+type TokensOf = (sessionId: string, seq: number) => CallTokensRow | null;
 
 const EVENTS_CTE = `,
 profile_events(stream_id, seq, at, kind, error, model, category, tool_name, duration_ms, trigger, from_value, to_value, mcp_server, mcp_tool) AS (
@@ -135,7 +144,7 @@ function orderSql(sort: EventSortField, dir: SortDirection): string {
   return `ORDER BY ${parts.join(', ')}`;
 }
 
-function toEvent(row: EventRow): Event {
+function toEvent(row: EventRow, tokensOf: TokensOf, cacheBreaks: ReadonlySet<string>): Event {
   const base = {
     streamId: row.stream_id,
     sessionId: row.stream_id,
@@ -146,8 +155,19 @@ function toEvent(row: EventRow): Event {
     subject: row.subject,
   };
   switch (row.kind) {
-    case 'call':
-      return { ...base, kind: 'call', model: row.model };
+    case 'call': {
+      const tokens = tokensOf(row.stream_id, row.seq);
+      const inputTokens = tokens === null ? null : promptTokens(tokens);
+      return {
+        ...base,
+        kind: 'call',
+        model: row.model,
+        inputTokens,
+        cachedInputTokens: inputTokens === null ? null : (tokens?.cached_input ?? null),
+        outputTokens: tokens !== null && isReportedCall(tokens) ? tokens.output : null,
+        cacheBreak: cacheBreaks.has(stepKey(row.stream_id, row.seq)),
+      };
+    }
     case 'tool': {
       const identity = resolveMcpIdentity({
         category: row.category,
@@ -204,13 +224,22 @@ export function readProfileMergedEvents(
   };
   const rows = db.query(pageSql).all(...scopeParams, ...filter.params, limit, offset) as EventRow[];
 
+  const tokensQuery = db.query(
+    'SELECT uncached_input, cached_input, cache_write, output FROM steps WHERE session_id = ? AND seq = ?',
+  );
+  const tokensOf: TokensOf = (streamId, seq) =>
+    tokensQuery.get(streamId, seq) as CallTokensRow | null;
+  const cacheBreaks = new Set(
+    readCacheBreaks(db, sessionId, scope).map((item) => stepKey(item.sessionId, item.seq)),
+  );
+
   return {
     sessionId,
     scope,
     sort,
     dir,
     nodes: nodes.map((node) => ({ id: node.id, agentType: node.agentType })),
-    items: rows.map(toEvent),
+    items: rows.map((row) => toEvent(row, tokensOf, cacheBreaks)),
     total: totalRow.n,
     limit,
     offset,

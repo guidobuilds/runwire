@@ -86,7 +86,14 @@ export type EventBase = {
 };
 
 export type Event =
-  | (EventBase & { kind: 'call'; model: string | null })
+  | (EventBase & {
+      kind: 'call';
+      model: string | null;
+      inputTokens: number | null;
+      cachedInputTokens: number | null;
+      outputTokens: number | null;
+      cacheBreak: boolean;
+    })
   | (EventBase & {
       kind: 'tool';
       category: string | null;
@@ -171,18 +178,29 @@ export type SpawnsResponse = ProfileSpawnsResponse;
 
 export type SignalsQuery = { scope?: Scope };
 
+export type CacheBreak = {
+  sessionId: string;
+  seq: number;
+  rereadTokens: number;
+  pauseMs: number | null;
+  modelChanged: boolean;
+};
+
 export type SignalsResponse = {
   sessionId: string;
   scope: Scope;
   compactions: { auto: number; manual: number; unknown: number };
   modelChanges: number;
-  toolCalls: { total: number; mcp: number };
+  cacheBreaks: readonly CacheBreak[];
+  toolCalls: { total: number; mcp: number; failed: number };
   mcpServers: readonly string[];
   skillCalls: number;
   skillNames: readonly string[];
 };
 
-export type TimelineQuery = { scope?: Scope; field?: TokenField };
+export type TimelineField = TokenField | 'promptInput';
+
+export type TimelineQuery = { scope?: Scope; field?: TimelineField };
 
 export type TimelinePoint = {
   at: string;
@@ -197,7 +215,7 @@ export type SpawnMarker = { at: string; parentId: string; childId: string };
 export type TimelineResponse = {
   sessionId: string;
   scope: Scope;
-  field: TokenField;
+  field: TimelineField;
   series: readonly UsageSeries[];
   points: readonly TimelinePoint[];
   spawns: readonly SpawnMarker[];
@@ -206,29 +224,52 @@ export type TimelineResponse = {
 };
 
 export type ModelUsageEntry = {
-  model: string | 'other';
+  model: string | 'unknown';
+  calls: number;
+  inputTokens: number | null;
+  cacheReadShare: number | null;
   outputTokens: number;
   share: number;
-};
-
-export type ModelUsageGroup = {
-  outputTokens: number;
-  models: readonly ModelUsageEntry[];
+  usedBySession: boolean;
+  subagentCount: number;
 };
 
 export type ModelsResponse = {
   sessionId: string;
-  session: ModelUsageGroup;
-  descendants: ModelUsageGroup;
+  outputTokens: number;
+  models: readonly ModelUsageEntry[];
 };
 
 export type ContextMetrics = {
+  calls: number;
   observedCalls: number;
+  uncachedInput: number | null;
+  cachedInput: number | null;
+  cacheWrite: number | null;
+  output: number | null;
+  reasoningOutput: number | null;
   promptInput: number | null;
   avgPromptInput: number | null;
   p95PromptInput: number | null;
   peakPromptInput: number | null;
   cacheReadShare: number | null;
+};
+
+export type CostSummary = {
+  costUsd: number | null;
+  reportedSessions: number;
+  totalSessions: number;
+};
+
+export type ProfileScopeUsage = { metrics: ContextMetrics; cost: CostSummary };
+
+export type ProfileAncestor = { id: string; name: string; agentType: string | null };
+
+export type ProfileLineage = {
+  ancestors: readonly ProfileAncestor[];
+  launchedBy: { sessionId: string; seq: number; at: string | null } | null;
+  outputShare: number | null;
+  notFromCacheShare: number | null;
 };
 
 export type ProfileContextDescendant = {
@@ -237,7 +278,7 @@ export type ProfileContextDescendant = {
   relativeDepth: number;
   agentType: string | null;
   startedAt: string | null;
-  durationMs: number | null;
+  activeMs: number | null;
   modelPrimary: string | null;
   costUsd: number | null;
   metrics: ContextMetrics;
@@ -245,8 +286,12 @@ export type ProfileContextDescendant = {
 
 export type ProfileContextResponse = {
   sessionId: string;
-  own: ContextMetrics;
-  tree: ContextMetrics;
+  own: ProfileScopeUsage;
+  subagents: ProfileScopeUsage;
+  tree: ProfileScopeUsage;
+  activeMs: number | null;
+  elapsedMs: number | null;
+  lineage: ProfileLineage | null;
   descendants: readonly ProfileContextDescendant[];
 };
 
@@ -262,12 +307,19 @@ export type LaneEvent =
     }
   | { kind: 'model-change'; from: string | null; to: string | null; after?: true };
 
+export type LaneCacheBreak = Omit<CacheBreak, 'sessionId' | 'seq'>;
+
 export type LaneCalls = {
   seq: number[];
   at: string[];
   model: number[];
   promptInput: (number | null)[];
+  uncachedInput: (number | null)[];
+  cachedInput: (number | null)[];
+  cacheWrite: (number | null)[];
   output: (number | null)[];
+  reasoningOutput: (number | null)[];
+  cacheBreak: (LaneCacheBreak | null)[];
   kind: LaneCallKind[];
   tools: number[];
   mechanical: boolean[];

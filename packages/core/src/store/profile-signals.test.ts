@@ -86,7 +86,7 @@ describe('readProfileSignals', () => {
     });
     const result = readProfileSignals(db, 'root')!;
     expect(result.modelChanges).toBe(2);
-    expect(result.toolCalls).toEqual({ total: 4, mcp: 3 });
+    expect(result.toolCalls).toEqual({ total: 4, mcp: 3, failed: 0 });
     expect(result.mcpServers).toEqual(['github', 'plugin_engram_engram']);
     db.close();
   });
@@ -112,7 +112,8 @@ describe('readProfileSignals', () => {
     expect(own).toMatchObject({
       compactions: { auto: 0, manual: 0, unknown: 0 },
       modelChanges: 0,
-      toolCalls: { total: 1, mcp: 0 },
+      cacheBreaks: [],
+      toolCalls: { total: 1, mcp: 0, failed: 0 },
       mcpServers: [],
       skillCalls: 0,
       skillNames: [],
@@ -128,10 +129,10 @@ describe('readProfileSignals', () => {
     step(db, 'root', 0, 'tool', { category: 'mcp', toolName: 'mcp__a__x' });
     step(db, 'child', 0, 'tool', { category: 'mcp', toolName: 'mcp__b__y' });
     const own = readProfileSignals(db, 'root', { scope: 'own' })!;
-    expect(own.toolCalls).toEqual({ total: 1, mcp: 1 });
+    expect(own.toolCalls).toEqual({ total: 1, mcp: 1, failed: 0 });
     expect(own.mcpServers).toEqual(['a']);
     const tree = readProfileSignals(db, 'root')!;
-    expect(tree.toolCalls).toEqual({ total: 2, mcp: 2 });
+    expect(tree.toolCalls).toEqual({ total: 2, mcp: 2, failed: 0 });
     expect(tree.mcpServers).toEqual(['a', 'b']);
     expect(readProfileSignals(db, 'missing')).toBeNull();
     db.close();
@@ -152,7 +153,7 @@ describe('readProfileSignals', () => {
       toolName: 'mcp__plugin_engram_engram__mem_save',
     });
     const result = readProfileSignals(db, 'root')!;
-    expect(result.toolCalls).toEqual({ total: 2, mcp: 2 });
+    expect(result.toolCalls).toEqual({ total: 2, mcp: 2, failed: 0 });
     expect(result.mcpServers).toEqual(['plugin_engram_engram', 'stored-server']);
     db.close();
   });
@@ -170,7 +171,7 @@ describe('readProfileSignals', () => {
     });
     step(db, 'root', 3, 'tool', { category: 'read', toolName: 'mcp__sneaky__tool' });
     const result = readProfileSignals(db, 'root')!;
-    expect(result.toolCalls).toEqual({ total: 4, mcp: 3 });
+    expect(result.toolCalls).toEqual({ total: 4, mcp: 3, failed: 0 });
     expect(result.mcpServers).toEqual(['legacy']);
     db.close();
   });
@@ -199,10 +200,10 @@ describe('readProfileSignals', () => {
       mcpTool: 'c',
     });
     const own = readProfileSignals(db, 'root', { scope: 'own' })!;
-    expect(own.toolCalls).toEqual({ total: 1, mcp: 1 });
+    expect(own.toolCalls).toEqual({ total: 1, mcp: 1, failed: 0 });
     expect(own.mcpServers).toEqual(['shared']);
     const tree = readProfileSignals(db, 'root')!;
-    expect(tree.toolCalls).toEqual({ total: 3, mcp: 3 });
+    expect(tree.toolCalls).toEqual({ total: 3, mcp: 3, failed: 0 });
     expect(tree.mcpServers).toEqual(['child-only', 'shared']);
     db.close();
   });
@@ -233,7 +234,7 @@ describe('readProfileSignals', () => {
       .get() as { n: number };
     expect(result.toolCalls.total).toBe(countedTotal.n);
     expect(result.toolCalls.mcp).toBe(countedMcp.n);
-    expect(result.toolCalls).toEqual({ total: 5, mcp: 2 });
+    expect(result.toolCalls).toEqual({ total: 5, mcp: 2, failed: 0 });
     db.close();
   });
 });

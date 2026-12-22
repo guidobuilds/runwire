@@ -322,6 +322,36 @@ describe('EventsTable — loaded state', () => {
   });
 });
 
+describe('EventsTable — call tokens', () => {
+  it('shows the prompt, hit rate and cache break of a call, and nothing invented', async () => {
+    const { streamId, sessionId, at, model } = mcpItem();
+    const call = {
+      ...{ streamId, sessionId, at, model, error: null, kind: 'call' },
+      ...{ action: 'call', subject: model },
+    };
+    const tokens = { inputTokens: 50_000, cachedInputTokens: 5_000, outputTokens: 2_000 };
+    const unreported = { inputTokens: null, cachedInputTokens: null, outputTokens: null };
+    server.use(
+      http.get('/api/sessions/:id/profile/events', () =>
+        HttpResponse.json({
+          ...emptyResponse,
+          total: 2,
+          items: [
+            { ...call, ...tokens, seq: 1, cacheBreak: true },
+            { ...call, ...unreported, seq: 2, cacheBreak: false },
+          ],
+        }),
+      ),
+    );
+    renderTable();
+    await screen.findByText('Cache break');
+    const [, first, second] = screen.getAllByRole('row');
+    expect(first).toHaveTextContent('50k10.0%45k2kCache break');
+    expect(second).not.toHaveTextContent('0.0%');
+    expect(second).not.toHaveTextContent('Cache break');
+  });
+});
+
 describe('EventsTable — empty state', () => {
   it('shows a single "No events for this filter" row when items is empty', async () => {
     server.use(

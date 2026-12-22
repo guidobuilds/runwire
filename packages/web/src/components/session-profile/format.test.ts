@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   FIELD_LABELS,
   formatCompact,
+  formatCost,
   formatCurrency,
   formatDateTime,
   formatDuration,
+  formatMinutes,
   formatNumber,
-  formatReported,
+  formatRate,
   formatTime,
+  formatTokens,
+  GENERATED_FIELDS,
+  PROMPT_FIELDS,
+  plural,
   readableAgent,
   readableModel,
-  TOKEN_FIELDS,
 } from './format';
 
 describe('formatCompact', () => {
@@ -27,11 +32,39 @@ describe('formatNumber', () => {
   });
 });
 
-describe('formatReported', () => {
-  it('renders "Not reported" for null, else the plain number', () => {
-    expect(formatReported(null)).toBe('Not reported');
-    expect(formatReported(0)).toBe('0');
-    expect(formatReported(42)).toBe('42');
+describe('formatTokens', () => {
+  it.each([
+    [null, '—'],
+    [0, '0'],
+    [482, '482'],
+    [1000, '1k'],
+    [6300, '6.3k'],
+    [735_400, '735k'],
+    [999_600, '1M'],
+    [1_930_000, '1.93M'],
+    [2_100_000_000, '2.1B'],
+  ])('renders %s as %s', (value, text) => {
+    expect(formatTokens(value)).toBe(text);
+  });
+});
+
+describe('formatRate, formatMinutes, plural and formatCost', () => {
+  it('keeps unknown apart from zero', () => {
+    expect([formatRate(null), formatRate(0), formatRate(0.9834)]).toEqual(['—', '0.0%', '98.3%']);
+    expect([null, 20_000, 2_580_000, 14_880_000].map(formatMinutes)).toEqual([
+      '—',
+      '<1m',
+      '43m',
+      '4h 8m',
+    ]);
+    expect([plural(1, 'call'), plural(1200, 'call')]).toEqual(['1 call', '1,200 calls']);
+  });
+
+  it('marks a cost that some sessions did not report as a minimum', () => {
+    const cost = { costUsd: 0.42, reportedSessions: 1, totalSessions: 1 };
+    expect(formatCost(cost)).toBe('$0.42');
+    expect(formatCost({ ...cost, totalSessions: 3 })).toBe('≥ $0.42');
+    expect(formatCost({ costUsd: null, reportedSessions: 0, totalSessions: 3 })).toBe('—');
   });
 });
 
@@ -92,11 +125,9 @@ describe('readableAgent', () => {
   });
 });
 
-describe('FIELD_LABELS / TOKEN_FIELDS', () => {
-  it('covers every token field with a human label', () => {
-    expect(TOKEN_FIELDS).toHaveLength(5);
-    for (const field of TOKEN_FIELDS) {
-      expect(FIELD_LABELS[field]).toBeTruthy();
-    }
+describe('timeline fields', () => {
+  it('labels every selectable field once', () => {
+    const fields = [...PROMPT_FIELDS, ...GENERATED_FIELDS];
+    expect([...fields].sort()).toEqual(Object.keys(FIELD_LABELS).sort());
   });
 });

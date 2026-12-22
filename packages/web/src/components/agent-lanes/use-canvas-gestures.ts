@@ -1,14 +1,15 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { LABEL_WIDTH, SCROLLBAR_WIDTH } from './renderer/layout';
+import { AXIS_HEIGHT, LABEL_WIDTH, plotWidth as plotWidthOf } from './renderer/layout';
 import { clamp, fitView, pan, type Viewport, zoom } from './viewport';
 
 export type CanvasViewState = { view: Viewport; scrollY: number };
+export type LaneExtent = { laneHeight: number; areaHeight: number; maxScrollY: number };
 export type CanvasGestureOptions = {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   width: number;
   height: number;
   callCount: number;
-  maxScrollY: number;
+  measure: (view: Viewport) => LaneExtent;
   fullscreen?: boolean;
   resetKey?: string;
   onDraw: (state: CanvasViewState) => void;
@@ -30,17 +31,29 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
       });
     };
     const setView = (view: Viewport, scrollY = stateRef.current.scrollY) => {
+      const next = clamp(view, latest.current.callCount);
       stateRef.current = {
-        view: clamp(view, latest.current.callCount),
-        scrollY: Math.max(0, Math.min(latest.current.maxScrollY, scrollY)),
+        view: next,
+        scrollY: Math.max(0, Math.min(latest.current.measure(next).maxScrollY, scrollY)),
       };
       redraw();
     };
-    const plotWidth = () =>
-      Math.max(
+    const plotWidth = () => plotWidthOf(latest.current.width);
+    const zoomAt = (factor: number, cursor = plotWidth() / 2, pointerY?: number) => {
+      const { view, scrollY } = stateRef.current;
+      const before = latest.current.measure(view);
+      const next = zoom(view, factor, cursor, plotWidth(), latest.current.callCount);
+      const after = latest.current.measure(next);
+      const offset = Math.max(
         0,
-        latest.current.width - LABEL_WIDTH - (latest.current.maxScrollY > 0 ? SCROLLBAR_WIDTH : 0),
+        Math.min(
+          before.areaHeight,
+          pointerY === undefined ? before.areaHeight / 2 : pointerY - AXIS_HEIGHT,
+        ),
       );
+      const lanePosition = (scrollY + offset) / before.laneHeight;
+      setView(next, lanePosition * after.laneHeight - offset);
+    };
     return {
       stateRef,
       redraw,
@@ -51,8 +64,8 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
           pan(stateRef.current.view, calls, latest.current.callCount),
           stateRef.current.scrollY + vertical,
         ),
-      zoom: (factor: number, cursor = plotWidth() / 2) =>
-        setView(zoom(stateRef.current.view, factor, cursor, plotWidth(), latest.current.callCount)),
+      zoom: zoomAt,
+      laneHeight: () => latest.current.measure(stateRef.current.view).laneHeight,
       subscribe: (listener: (state: CanvasViewState) => void) => {
         subscribers.current.add(listener);
         return () => {
@@ -66,8 +79,10 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
     latest.current = options;
     actions.setView(stateRef.current.view);
   }, [options, actions]);
+  const appliedResetKey = useRef(options.resetKey);
   useEffect(() => {
-    void options.resetKey;
+    if (appliedResetKey.current === options.resetKey) return;
+    appliedResetKey.current = options.resetKey;
     actions.setView(fitView(latest.current.callCount), 0);
   }, [options.resetKey, actions]);
   useEffect(() => {
@@ -79,14 +94,14 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
     };
     const wheel = (event: WheelEvent) => {
       const config = latest.current;
-      const { x } = position(event);
+      const { x, y } = position(event);
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? config.height : 1;
       const dx = event.deltaX * unit;
       const dy = event.deltaY * unit;
       const realZoom = event.ctrlKey || event.metaKey;
       if (realZoom) {
         event.preventDefault();
-        actions.zoom(Math.exp(-Math.max(-600, Math.min(600, dy)) * 0.002), x - LABEL_WIDTH);
+        actions.zoom(Math.exp(-Math.max(-600, Math.min(600, dy)) * 0.002), x - LABEL_WIDTH, y);
       } else if (x < LABEL_WIDTH || event.shiftKey) {
         if (config.fullscreen) event.preventDefault();
         actions.pan(0, dy || dx);
@@ -95,7 +110,7 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
         actions.pan((dx / Math.max(1, actions.plotWidth())) * stateRef.current.view.span);
       } else if (config.fullscreen) {
         event.preventDefault();
-        actions.zoom(Math.exp(-Math.max(-600, Math.min(600, dy)) * 0.002), x - LABEL_WIDTH);
+        actions.zoom(Math.exp(-Math.max(-600, Math.min(600, dy)) * 0.002), x - LABEL_WIDTH, y);
       }
     };
     let drag: { x: number; y: number; id: number } | null = null;
@@ -141,10 +156,10 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
           actions.pan(step);
           break;
         case 'ArrowUp':
-          actions.pan(0, -30);
+          actions.pan(0, -actions.laneHeight());
           break;
         case 'ArrowDown':
-          actions.pan(0, 30);
+          actions.pan(0, actions.laneHeight());
           break;
         default:
           return;

@@ -25,7 +25,7 @@ export function createOpencodeAdapter(): HarnessAdapter {
   return {
     id: 'opencode',
     displayName: 'OpenCode',
-    adapterVersion: '1.2.0',
+    adapterVersion: '1.3.0',
     capabilities: CAPABILITIES,
     allowlist: opencodeAllowlist,
     probe,

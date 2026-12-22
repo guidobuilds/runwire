@@ -5,7 +5,7 @@ import type {
   EventStatus,
   Scope,
   SortDirection,
-  TokenField,
+  TimelineField,
 } from '@runwire/core';
 import {
   infiniteQueryOptions,
@@ -38,7 +38,7 @@ export type ProfileSignalsSelection = {
 
 export type ProfileTimelineSelection = {
   scope: Scope;
-  field: TokenField;
+  field: TimelineField;
   refresh?: number;
 };
 

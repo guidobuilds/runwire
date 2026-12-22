@@ -100,7 +100,7 @@ describe('GET /api/sessions/{id}/profile/context', () => {
       expect(json.view).toBe('context');
       expect(json.sessionId).toBe('root');
 
-      expect(json.own).toEqual({
+      expect(json.own.metrics).toMatchObject({
         observedCalls: 1,
         promptInput: 150,
         avgPromptInput: 150,
@@ -108,7 +108,7 @@ describe('GET /api/sessions/{id}/profile/context', () => {
         peakPromptInput: 150,
         cacheReadShare: 50 / 150,
       });
-      expect(json.tree).toEqual({
+      expect(json.tree.metrics).toMatchObject({
         observedCalls: 3,
         promptInput: 200,
         avgPromptInput: 200 / 3,
@@ -125,7 +125,6 @@ describe('GET /api/sessions/{id}/profile/context', () => {
         relativeDepth: 1,
         agentType: 'worker',
         startedAt: '2024-01-01T00:00:05.000Z',
-        durationMs: 60000,
         modelPrimary: 'model-child',
         costUsd: 0.25,
         metrics: {
@@ -142,7 +141,6 @@ describe('GET /api/sessions/{id}/profile/context', () => {
         parentId: 'root/child',
         relativeDepth: 2,
         agentType: null,
-        durationMs: null,
         modelPrimary: null,
         costUsd: null,
         metrics: { observedCalls: 1, promptInput: 10, cacheReadShare: 1 },
@@ -166,7 +164,7 @@ describe('GET /api/sessions/{id}/profile/context', () => {
       expect(response.status).toBe(200);
       expect(json.sessionId).toBe('root/child/grand');
       expect(json.descendants).toEqual([]);
-      expect(json.own.observedCalls).toBe(1);
+      expect(json.own.metrics.observedCalls).toBe(1);
     });
   });
 

@@ -1,21 +1,10 @@
 import type { ApiSessionDetail, ApiSessionSummary, ApiTokenTotals } from '@runwire/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { server } from '@/mocks/node';
-import { mockProfileContextTree, mockProfileModelsTree } from '@/mocks/session-profile';
 import { formatDateTime } from './format';
 import { Header } from './header';
+import { renderInRouter, serveContext } from './test-render';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -23,31 +12,8 @@ function pastIso(daysAgo: number): string {
   return new Date(Date.now() - daysAgo * DAY_MS - 60_000).toISOString();
 }
 
-function queryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
-}
-
-async function renderHeader(session: ApiSessionDetail) {
-  const rootRoute = createRootRoute({ component: Outlet });
-  const indexRoute = createRoute({
-    component: () => <Header session={session} />,
-    getParentRoute: () => rootRoute,
-    path: '/',
-  });
-  const profileRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/sessions/$id',
-  });
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree: rootRoute.addChildren([indexRoute, profileRoute]),
-  });
-  await router.load();
-  return render(
-    <QueryClientProvider client={queryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
+function renderHeader(session: ApiSessionDetail) {
+  return renderInRouter(<Header session={session} />);
 }
 
 function tokens(output: number): ApiTokenTotals {
@@ -85,18 +51,6 @@ const baseSummary: ApiSessionSummary = {
   descendantCount: 0,
   subagentChildCount: 0,
   subagentDescendantCount: 0,
-};
-
-const childSummary: ApiSessionSummary = {
-  ...baseSummary,
-  id: 'root-1/child-a',
-  name: 'Subagent: write tests',
-  title: 'Subagent: write tests',
-  parentId: 'root-1',
-  depth: 1,
-  relation: 'subagent',
-  childCount: 0,
-  descendantCount: 0,
 };
 
 function detail(overrides: Partial<ApiSessionDetail> = {}): ApiSessionDetail {
@@ -147,68 +101,60 @@ describe('Header — project field', () => {
 });
 
 describe('Header — harness identity', () => {
-  it('renders only the SVG icon and reveals the harness identity on hover', async () => {
+  it('names the harness next to its icon', async () => {
     const { container } = await renderHeader(detail());
-
     expect(container.querySelector('img[data-harness-icon="claude-code"]')).not.toBeNull();
-    expect(screen.queryByText('Claude Code (claude-code)')).not.toBeInTheDocument();
-
-    await userEvent.hover(screen.getByLabelText('Claude Code (claude-code)'));
-    await waitFor(() => {
-      expect(screen.getByText('Claude Code (claude-code)')).toBeInTheDocument();
-    });
+    expect(screen.getByText('Claude Code')).toBeInTheDocument();
   });
 });
 
-describe('Header — token field stacking rule', () => {
-  it('renders a single figure per field when there are no children', async () => {
-    await renderHeader(detail({ children: [] }));
-    expect(screen.getByText('Output')).toBeInTheDocument();
-    expect(screen.queryByText(/own /)).not.toBeInTheDocument();
-  });
-
-  it('stacks inclusive on top and own below when children exist', async () => {
-    await renderHeader(
-      detail({
-        children: [childSummary],
-        tokensOwn: tokens(300),
-        tokensInclusive: tokens(900),
-      }),
-    );
-    expect(screen.getAllByText(/own /).length).toBeGreaterThan(0);
-  });
-});
-
-describe('Header — no tool-call/turn/API-call fields (G9)', () => {
-  it('does not render tool-call, turn, or API-call counts', async () => {
+describe('Header — time', () => {
+  it('puts active time before elapsed time', async () => {
     await renderHeader(detail());
-    expect(screen.queryByText(/tool call/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/turn/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/api call/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/20m active/)).toHaveTextContent('20m active · 30m elapsed');
+  });
+
+  it('shows a dash when no call carried a timestamp', async () => {
+    serveContext({ activeMs: null, elapsedMs: null });
+    await renderHeader(detail());
+    await waitFor(() => expect(screen.getByText('Time').parentElement).toHaveTextContent('Time—'));
   });
 });
 
 describe('Header — session navigation', () => {
-  it('links the parent into the session profile route', async () => {
-    const parentSummary: ApiSessionSummary = { ...baseSummary, id: 'root-0', name: 'Root parent' };
-    await renderHeader(detail({ parent: parentSummary }));
-    const link = screen.getByRole('link', { name: 'Root parent' });
-    expect(link).toHaveAttribute('href', '/sessions/root-0');
+  it('shows the path from the root for a subagent and names it by its type', async () => {
+    serveContext({
+      lineage: {
+        ancestors: [
+          { id: 'root-0', name: 'Root session', agentType: null },
+          { id: 'root-0/mid', name: 'Middle session', agentType: 'worker' },
+        ],
+        launchedBy: null,
+        outputShare: null,
+        notFromCacheShare: null,
+      },
+    });
+    await renderHeader(detail({ title: null, name: 'runwire', agentType: 'forge-worker' }));
+    const path = await screen.findByRole('navigation', { name: 'Parent sessions' });
+    expect(
+      within(path)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/sessions/root-0', `/sessions/${encodeURIComponent('root-0/mid')}`]);
+    expect(screen.getByRole('heading', { name: 'Forge Worker' })).toBeInTheDocument();
   });
 
-  it('does not show child sessions in the header', async () => {
-    await renderHeader(detail({ children: [childSummary] }));
-    expect(screen.queryByText('Child sessions')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: childSummary.name })).not.toBeInTheDocument();
+  it('shows no path for a root session', async () => {
+    await renderHeader(detail());
+    await screen.findByText(/20m active/);
+    expect(screen.queryByRole('navigation', { name: 'Parent sessions' })).toBeNull();
   });
 });
 
-describe('Header — relative Started/Ended dates', () => {
-  it('renders Started and Ended relative to now by default', async () => {
-    await renderHeader(detail({ startedAt: pastIso(3), endedAt: pastIso(1) }));
-
+describe('Header — relative start date', () => {
+  it('renders Started relative to now by default', async () => {
+    await renderHeader(detail({ startedAt: pastIso(3) }));
     expect(screen.getByRole('button', { name: '3d ago' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '1d ago' })).toBeInTheDocument();
   });
 
   it('reveals the absolute date on hover and restores relative on unhover', async () => {
@@ -221,171 +167,5 @@ describe('Header — relative Started/Ended dates', () => {
 
     await userEvent.unhover(button);
     await waitFor(() => expect(button).toHaveTextContent('3d ago'));
-  });
-
-  it('pins only the clicked field and leaves the sibling date relative', async () => {
-    const startedAt = pastIso(3);
-    await renderHeader(detail({ startedAt, endedAt: pastIso(1) }));
-    const started = screen.getByRole('button', { name: '3d ago' });
-    const ended = screen.getByRole('button', { name: '1d ago' });
-
-    await userEvent.click(started);
-
-    expect(started).toHaveAttribute('aria-pressed', 'true');
-    expect(started).toHaveTextContent(formatDateTime(startedAt));
-    expect(ended).toHaveAttribute('aria-pressed', 'false');
-    expect(ended).toHaveTextContent('1d ago');
-  });
-});
-
-describe('Header — model usage block', () => {
-  function renderDirect(refresh: number, client = queryClient()) {
-    return {
-      client,
-      ...render(
-        <QueryClientProvider client={client}>
-          <Header refresh={refresh} session={detail()} />
-        </QueryClientProvider>,
-      ),
-    };
-  }
-
-  it('mounts the model usage block below the token stats row', async () => {
-    renderDirect(0);
-
-    await screen.findByText('Models in this session');
-    expect(screen.getByText('Models in subagent sessions')).toBeInTheDocument();
-
-    const text = document.body.textContent ?? '';
-    const tokenStatsIndex = text.indexOf('Output');
-    const modelUsageIndex = text.indexOf('Models in this session');
-    expect(tokenStatsIndex).toBeGreaterThanOrEqual(0);
-    expect(modelUsageIndex).toBeGreaterThan(tokenStatsIndex);
-  });
-
-  it('threads the refresh prop into the model usage query', async () => {
-    let calls = 0;
-    server.use(
-      http.get('/api/sessions/:id/profile/models', () => {
-        calls += 1;
-        return HttpResponse.json(mockProfileModelsTree);
-      }),
-    );
-
-    const client = queryClient();
-    const { rerender } = renderDirect(0, client);
-    await waitFor(() => expect(calls).toBe(1));
-
-    rerender(
-      <QueryClientProvider client={client}>
-        <Header refresh={1} session={detail()} />
-      </QueryClientProvider>,
-    );
-    await waitFor(() => expect(calls).toBe(2));
-  });
-});
-
-describe('Header — context pressure block', () => {
-  function renderDirect(refresh = 0, client = queryClient()) {
-    return {
-      client,
-      ...render(
-        <QueryClientProvider client={client}>
-          <Header refresh={refresh} session={detail()} />
-        </QueryClientProvider>,
-      ),
-    };
-  }
-
-  it('renders the Context pressure block with tree primary and own secondary', async () => {
-    renderDirect(0);
-    await screen.findByText('Context pressure');
-    expect(screen.getByText('9')).toBeInTheDocument();
-    expect(screen.getByText('own 4')).toBeInTheDocument();
-  });
-
-  it('places context pressure after the token stack and before the model charts', async () => {
-    renderDirect(0);
-    await screen.findByText('Context pressure');
-    const text = document.body.textContent ?? '';
-    const tokenStatsIndex = text.indexOf('Output');
-    const contextIndex = text.indexOf('Context pressure');
-    const modelUsageIndex = text.indexOf('Models in this session');
-    expect(tokenStatsIndex).toBeGreaterThanOrEqual(0);
-    expect(contextIndex).toBeGreaterThan(tokenStatsIndex);
-    expect(modelUsageIndex).toBeGreaterThan(contextIndex);
-  });
-
-  it('shows only the tree figure when there are no descendants', async () => {
-    server.use(
-      http.get('/api/sessions/:id/profile/context', () =>
-        HttpResponse.json({ ...mockProfileContextTree, descendants: [] }),
-      ),
-    );
-    renderDirect(0);
-    await screen.findByText('Context pressure');
-    expect(screen.queryByText(/own /)).not.toBeInTheDocument();
-    expect(screen.getByText('9')).toBeInTheDocument();
-  });
-
-  it('renders em dashes when every metric is null', async () => {
-    const nullMetrics = {
-      observedCalls: 0,
-      promptInput: null,
-      avgPromptInput: null,
-      p95PromptInput: null,
-      peakPromptInput: null,
-      cacheReadShare: null,
-    };
-    server.use(
-      http.get('/api/sessions/:id/profile/context', () =>
-        HttpResponse.json({
-          ...mockProfileContextTree,
-          own: nullMetrics,
-          tree: nullMetrics,
-          descendants: [],
-        }),
-      ),
-    );
-    renderDirect(0);
-    await screen.findByText('Context pressure');
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText('0')).toBeInTheDocument();
-  });
-
-  it('isolates an error with a Retry button that refetches', async () => {
-    let calls = 0;
-    server.use(
-      http.get('/api/sessions/:id/profile/context', () => {
-        calls += 1;
-        return calls === 1
-          ? HttpResponse.json({ error: 'boom' }, { status: 500 })
-          : HttpResponse.json(mockProfileContextTree);
-      }),
-    );
-    renderDirect(0);
-    await screen.findByText('Context metrics unavailable');
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText('Context pressure');
-    expect(calls).toBe(2);
-  });
-
-  it('threads the refresh prop into the context query', async () => {
-    let calls = 0;
-    server.use(
-      http.get('/api/sessions/:id/profile/context', () => {
-        calls += 1;
-        return HttpResponse.json(mockProfileContextTree);
-      }),
-    );
-    const client = queryClient();
-    const { rerender } = renderDirect(0, client);
-    await waitFor(() => expect(calls).toBe(1));
-    rerender(
-      <QueryClientProvider client={client}>
-        <Header refresh={1} session={detail()} />
-      </QueryClientProvider>,
-    );
-    await waitFor(() => expect(calls).toBe(2));
   });
 });
