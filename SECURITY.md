@@ -54,3 +54,7 @@ statistics. Do not commit it, publish it, or expose the API to an untrusted netw
 
 Dependencies are pinned and updated through Dependabot pull requests. CI runs lint, typecheck and
 the full test suite on Linux, macOS and Windows.
+
+Release files carry SHA-256 checksums, which the installers verify, and GitHub build provenance
+([docs/usage/install.md](docs/usage/install.md#verify-a-download)). The binaries are not yet signed with an
+Apple or Microsoft certificate.

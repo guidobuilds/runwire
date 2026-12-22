@@ -96,6 +96,18 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 101 | Transcripts and Orca data | They may be read locally to identify sessions. Only identifiers, enums and timestamps are stored; the rest is dropped before it leaves the reader. |
 | 102 | OpenWork | `openwork-v1.db` is an optional third origin of the OpenCode adapter. Its absence is normal and silent; a broken file does not stop the other origins. |
 
+## Binary releases (2026-12-22)
+
+Procedure: [releasing.md](releasing.md).
+
+| # | Topic | Decision |
+|---|---|---|
+| 103 | One version | The repo has one SemVer version, in the root `package.json`. Workspace packages stay private at `0.0.0`. A release is a `v<version>` tag on `main`; the workflow rejects a tag that does not match. |
+| 104 | One executable | Releases are `bun build --compile` executables with the web UI embedded; `runwire serve` serves it on the same origin as the API. From source the server stays API-only and Vite serves the UI. The executable never loads `.env` or `bunfig.toml` from the working directory: a `bunfig.toml` preload would run a project's code. |
+| 105 | Bun version | Pinned exactly in `packageManager`, read by CI and releases, because the runtime ships inside the executable. 1.4.5 over 1.5.0 at the time: the 1.5.0 executable was 46 % larger (166 MB against 114 MB) and the release was four days old. `bun compile` (ahead-of-time) is experimental and not used. |
+| 106 | Installers | `install.sh` and `install.ps1` are release assets. They verify SHA-256 and run the binary before replacing the installed one. The shell installer never edits shell profiles. There is no self-update command and no update check: Runwire makes no network calls. |
+| 107 | Release targets | macOS and Linux (glibc) on arm64 and x64, Windows on x64. Each is built and smoke-tested on its own platform, not cross-compiled. |
+
 ## Proposed (not implemented)
 
 - **Widen `Step.error` to `call` steps** so a failed API call can carry `error` directly instead of a

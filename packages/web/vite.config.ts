@@ -7,6 +7,9 @@ import { defineConfig } from 'vite';
 const apiPort = process.env.API_PORT || '8787';
 
 export default defineConfig({
+  build: {
+    license: { fileName: 'THIRD-PARTY-LICENSES.md' },
+  },
   plugins: [
     tailwindcss(),
     tanstackRouter({

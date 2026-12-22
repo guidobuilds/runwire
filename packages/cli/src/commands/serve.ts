@@ -13,6 +13,7 @@ import { adapters as defaultAdapters } from '../adapters';
 import { createContext, defaultDbPath, ensureDbDir, resolveUserPath } from '../context';
 import type { Output } from '../output';
 import { consoleOutput } from '../output';
+import { embeddedWebRoot } from '../web-root';
 
 export type ServeOptions = {
   db?: string;
@@ -32,6 +33,7 @@ type ServeServerOptions = {
   allowNonLocal?: boolean;
   scan: () => Promise<ImportReport>;
   modelOverrides: () => readonly ModelOverride[];
+  webRoot?: string;
 };
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -90,6 +92,7 @@ export async function runServe(opts: ServeOptions, deps: ServeDeps = {}): Promis
         ctx,
       }),
     modelOverrides: () => readModelOverrides(overridesPath),
+    webRoot: embeddedWebRoot(),
   });
   await output.err(`runwire serve listening on http://${formatHost(host)}:${server.port}`);
 

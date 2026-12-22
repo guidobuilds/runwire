@@ -4,7 +4,7 @@
 
 # Setup
 
-- Bun 1.3+: `bun install`.
+- Bun 1.4.5 (`packageManager` in `package.json`; CI reads the same field): `bun install`.
 - Docs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (contract, schema, import flow),
   [docs/DECISIONS.md](docs/DECISIONS.md) (`D<n>`), [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -21,6 +21,9 @@ bun run test       # bun test per package, vitest in web
 Never run bare `bun test` at the repo root: `bunfig.toml` excludes `packages/web/**`,
 so it silently skips the web suite. One package: `cd packages/<pkg> && bun test`
 (web: `bun run test`).
+
+When you touch `scripts/`, `runwire serve` or the web build, also run `bun run build && bun run smoke`
+([docs/releasing.md](docs/releasing.md)).
 
 # Import boundaries
 

@@ -1,5 +1,6 @@
 - API transport (D66): imports `@runwire/core` and its own files only. JSON in/out.
-- Every endpoint lives under `/api*`; the server serves no static files.
+- Every endpoint lives under `/api*`. Outside it the server answers 404, unless `webRoot` is set: then it
+  serves the built web UI, read-only (D104).
 
 # Checks
 

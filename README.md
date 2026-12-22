@@ -46,15 +46,42 @@ Sessions that [Orca](docs/orca.md) launched, assigned work to or messaged are li
 Unavailable signals stay `NULL`; nothing is inferred. Coverage per signal is in
 [docs/usage/what-runwire-knows.md](docs/usage/what-runwire-knows.md#harness-coverage).
 
-## Requirements
+## Install
 
-- [Bun](https://bun.sh) **1.3 or newer**.
-- macOS, Linux or Windows.
-- At least one supported harness, with sessions already on disk.
+macOS and Linux (glibc), arm64 or x64:
 
-There is no global install and no npm package yet: run everything from a clone.
+```sh
+curl -fsSL https://github.com/guidobuilds/runwire/releases/latest/download/install.sh | sh
+```
+
+Windows x64, in PowerShell:
+
+```powershell
+irm https://github.com/guidobuilds/runwire/releases/latest/download/install.ps1 | iex
+```
+
+The installer verifies the SHA-256 checksum and installs a single executable; Bun is not needed. Run
+it again to upgrade. Pinning a version, other directories, verifying provenance and uninstalling:
+[docs/usage/install.md](docs/usage/install.md).
 
 ## Quick start
+
+You need at least one supported harness, with sessions already on disk.
+
+```sh
+runwire import     # read sessions into ~/.runwire/runwire.db
+runwire serve      # web UI and API on http://127.0.0.1:8787
+```
+
+To inspect sessions without writing anything:
+
+```sh
+runwire discover --adapter claude-code --json > inventory.ndjson
+```
+
+## Run from source
+
+Requires [Bun](https://bun.sh) **1.4.5 or newer**.
 
 ```sh
 git clone https://github.com/guidobuilds/runwire.git
@@ -70,11 +97,7 @@ bun run dev                # API on :8787 + web UI on :5173
 store, and `--web-port <n>` / `--api-port <n>` when the default ports are taken
 (`bun run dev --web-port 5180 --api-port 8788`).
 
-To inspect sessions without writing anything:
-
-```sh
-bun run runwire discover --adapter claude-code --json > inventory.ndjson
-```
+From source, `runwire <command>` is `bun run runwire <command>`, and `serve` exposes only the API.
 
 ## Commands
 
@@ -82,6 +105,7 @@ bun run runwire discover --adapter claude-code --json > inventory.ndjson
 runwire import   [--adapter <id>] [--home <dir>] [--db <path>] [--no-titles] [--force]
 runwire discover --adapter <id> [--home <dir>] [--json] [--no-titles]
 runwire serve    [--db <path>] [--host <host>] [--port <n>] [--no-titles] [--expose]
+runwire --version
 ```
 
 The default database is `~/.runwire/runwire.db`. `--db :memory:` is supported. Adapter ids:
@@ -112,10 +136,10 @@ contributions right now are bug reports, new harness adapters, and documentation
 
 Roadmap, without dates:
 
-- Stabilize the data contract and publish the first tagged release.
+- Stabilize the data contract.
 - Finish the session-profile UI.
 - Add a Grok Build adapter.
-- Publish installable packages.
+- Sign and notarize the macOS and Windows binaries.
 
 ## Security
 

@@ -14,7 +14,9 @@ cd runwire
 bun install
 ```
 
-Bun 1.3 or newer is required. There is no global install; use `bun run runwire <command>`.
+Bun 1.4.5 or newer is required; CI uses the version in `packageManager`. From a clone, use
+`bun run runwire <command>`. Maintainers publish versions as described in
+[docs/releasing.md](docs/releasing.md).
 
 ## Before opening a pull request
 
