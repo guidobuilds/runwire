@@ -159,6 +159,34 @@ function clip(ctx: CanvasRenderingContext2D, rect: Rect, draw: () => void) {
   ctx.restore();
 }
 
+const CONNECTOR_RADIUS = 10;
+const ARROW_LENGTH = 6;
+const ARROW_HALF_WIDTH = 3.5;
+
+const crisp = (value: number) => Math.floor(value) + 0.5;
+
+function drawConnector(
+  ctx: CanvasRenderingContext2D,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+) {
+  const trunkX = crisp(from.x);
+  const branchY = crisp(to.y);
+  const run = Math.abs(to.x - trunkX);
+  const radius = Math.min(CONNECTOR_RADIUS, run / 2, Math.abs(branchY - from.y));
+  ctx.beginPath();
+  ctx.moveTo(trunkX, from.y);
+  ctx.arcTo(trunkX, branchY, to.x, branchY, radius);
+  ctx.lineTo(to.x, branchY);
+  if (run >= ARROW_LENGTH * 2) {
+    const tail = to.x - Math.sign(to.x - trunkX) * ARROW_LENGTH;
+    ctx.moveTo(tail, branchY - ARROW_HALF_WIDTH);
+    ctx.lineTo(to.x, branchY);
+    ctx.lineTo(tail, branchY + ARROW_HALF_WIDTH);
+  }
+  ctx.stroke();
+}
+
 const FAILURE_CORNER = 7;
 const MODEL_LABEL_HEIGHT = 48;
 const CALL_PADDING = 7;
@@ -261,6 +289,7 @@ export function drawFrame(
   const thresholdVisible = options.enabledDetections?.includes('context-threshold') ?? false;
   const scale = contextScale(model.peakContextPercent, thresholdVisible);
   const placements = new Map(zones.lanes.map((lane) => [lane.agent.id, lane]));
+  const connected = new Set<string>();
   clip(ctx, zones.lanesArea, () => {
     if (enabled('subagents')) {
       ctx.setLineDash([3, 3]);
@@ -279,8 +308,7 @@ export function drawFrame(
       }
       ctx.setLineDash([]);
     }
-    for (const lane of visibleLanes) {
-      const { agent, y } = lane;
+    for (const { y } of visibleLanes) {
       line(
         zones.axis.x,
         y + geometry.bottomLine,
@@ -288,6 +316,29 @@ export function drawFrame(
         y + geometry.bottomLine,
         '--lane-grid',
       );
+    }
+    if (enabled('subagents')) {
+      ctx.strokeStyle = theme['--lane-kind-agent'];
+      for (const { agent, y } of zones.lanes) {
+        for (const col of agent.cols) {
+          for (const childId of col.spawns) {
+            const child = placements.get(childId);
+            const first = child?.agent.cols[0];
+            if (!child || !first) continue;
+            connected.add(childId);
+            if (Math.max(col.index, first.index) < from || Math.min(col.index, first.index) >= to)
+              continue;
+            drawConnector(
+              ctx,
+              { x: x(col.index) + pixels / 2, y: y + geometry.tierTop + geometry.tierHeight },
+              { x: x(first.index), y: child.y + geometry.middle },
+            );
+          }
+        }
+      }
+    }
+    for (const lane of visibleLanes) {
+      const { agent, y } = lane;
       const cols = visibleColumns(agent.cols, from, to);
       const width = Math.max(1, pixels * size - 1);
       for (const group of bucket(cols, size)) {
@@ -347,20 +398,6 @@ export function drawFrame(
             else ctx.fillRect(cx - 4 + i * 2, y + 2, 2, 4);
           }
         });
-        if (enabled('subagents')) {
-          for (const childId of col.spawns) {
-            const child = placements.get(childId);
-            const first = child?.agent.cols[0];
-            if (!child || !first) continue;
-            line(
-              cx,
-              y + geometry.tierTop,
-              x(first.index),
-              child.y + geometry.middle,
-              '--lane-kind-agent',
-            );
-          }
-        }
         for (const event of col.events) {
           if (event.kind === 'compaction' || !enabled('model-changes')) continue;
           ctx.setLineDash([2, 2]);
@@ -386,6 +423,7 @@ export function drawFrame(
     }
     if (enabled('subagents')) {
       for (const lane of zones.lanes) {
+        if (connected.has(lane.agent.id)) continue;
         const parent = lane.agent.parentId ? placements.get(lane.agent.parentId) : undefined;
         const first = lane.agent.cols[0];
         const last = lane.agent.cols.at(-1);
