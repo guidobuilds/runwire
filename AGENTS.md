@@ -13,8 +13,9 @@
 Run after every task, in CI order:
 
 ```sh
-bun run lint       # Biome + dependency-cruiser import boundaries
-bun run typecheck  # tsc --noEmit per package
+bun run audit      # no unlisted high or critical advisory
+bun run lint       # Biome, import boundaries, and hygiene, comment and docs checks
+bun run typecheck  # tsc --noEmit per package and scripts/
 bun run test       # bun test per package, vitest in web
 ```
 

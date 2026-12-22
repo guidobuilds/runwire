@@ -118,7 +118,7 @@ the API has no authentication and serves session metadata plus `POST /api/scan`.
 ## Development
 
 ```sh
-bun run lint        # Biome + import-boundary check
+bun run lint        # Biome, import boundaries and repository checks
 bun run typecheck   # tsc --noEmit in every package
 bun run test        # bun test per package, Vitest in packages/web
 ```

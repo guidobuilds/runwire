@@ -1,46 +1,76 @@
 name: Bug report
-description: Something is wrong with import, discovery, the API or the web UI.
-title: "bug: "
-labels: ["bug"]
+description: Something is wrong with import, discovery, the CLI, the API or the web UI.
+title: "[Bug]: "
+labels: ["bug", "status: idea"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Runwire is early beta, so rough edges are expected.
+        Thanks for reporting a bug. Security problems go through
+        [SECURITY.md](https://github.com/guidobuilds/runwire/blob/main/SECURITY.md), not this form.
 
-        Do **not** paste prompts, responses, code, tool output or other session content. Redact
-        paths and identifiers before sharing logs.
+        Runwire is beta. New issues start at `status: idea`; leave the Specification section empty if
+        you do not know the answers. A maintainer completes it with you before moving the issue to
+        `status: specified`, and no work starts before that.
 
-        Security issues must go through [SECURITY.md](../blob/main/SECURITY.md), not this form.
+        Do **not** paste prompts, responses, code, tool output or other session content. Redact paths
+        and identifiers before sharing logs.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: A clear description of the bug and what you expected instead.
+      description: A clear description of the defect.
     validations:
       required: true
   - type: textarea
-    id: reproduce
+    id: expected-behavior
+    attributes:
+      label: Expected behavior
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
     attributes:
       label: Steps to reproduce
-      description: Include the exact commands, flags and the harness involved.
+      description: The smallest steps that show the problem. Include exact commands, flags and the harness.
       placeholder: |
         1. runwire import --adapter claude-code
         2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Runwire is affected?
+      options:
+        - Import / discovery
+        - Adapter (new harness)
+        - Adapter (existing harness)
+        - Database / schema
+        - CLI
+        - API
+        - Web UI
+        - Installer / releases
+        - Documentation
+        - Other
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Runwire version or commit
-      placeholder: output of `runwire --version`, or a commit
+      description: Output of `runwire --version`, or a commit.
+      placeholder: 0.1.0
     validations:
       required: true
   - type: input
     id: harness
     attributes:
       label: Harness and version
-      placeholder: e.g. Claude Code 2.1.250, OpenCode 1.x, Pi 0.85
+      description: Leave empty if it does not depend on a harness.
+      placeholder: Claude Code 2.1.250, OpenCode 1.x, Pi 0.85
   - type: dropdown
     id: os
     attributes:
@@ -48,14 +78,48 @@ body:
       options: [macOS, Linux, Windows, Other]
     validations:
       required: true
-  - type: input
-    id: bun
-    attributes:
-      label: Bun version
-      placeholder: output of `bun --version`
   - type: textarea
     id: logs
     attributes:
-      label: Relevant output
-      description: Import report, stderr, or API response. Redact paths and identifiers.
+      label: Redacted logs
+      description: Never include session content.
       render: shell
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact and workaround
+      description: How often does it happen, what does it block, and is there a workaround?
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification
+
+        Optional at creation. Complete it before the issue moves to `status: specified`.
+  - type: textarea
+    id: specification-root-cause
+    attributes:
+      label: Root cause
+      description: What causes the defect? Reference code paths when known.
+  - type: textarea
+    id: specification-proposed-fix
+    attributes:
+      label: Proposed fix
+      description: What change fixes it, and which alternatives were rejected?
+  - type: textarea
+    id: specification-risks
+    attributes:
+      label: Risks and edge cases
+      description: What could break, including existing databases.
+  - type: textarea
+    id: specification-regression-test
+    attributes:
+      label: Regression test
+      description: Which check proves the bug stays fixed? Fixtures must be synthetic or redacted.
+  - type: checkboxes
+    id: before-submitting
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I can open a pull request for this.
