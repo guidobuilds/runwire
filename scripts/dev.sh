@@ -6,6 +6,7 @@ set -m
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 API_PORT="${API_PORT:-8787}"
+WEB_PORT="${WEB_PORT:-}"
 DB_PATH="${RUNWIRE_DB:-}"
 IMPORT_FIRST=false
 LABELS=()
@@ -16,13 +17,14 @@ usage() {
   cat <<'EOF'
 Usage: scripts/dev.sh [options]
 
-  --port <n>      port for @runwire/server (default: 8787)
+  --web-port <n>  port for the Vite dev server (default: 5173, or the next free one)
+  --api-port <n>  port for @runwire/server (default: 8787); --port is an alias
   --db <path>     SQLite file for `runwire serve` (default: ~/.runwire/runwire.db)
   --import        run `runwire import` once before starting the servers
   --no-color      plain [api]/[web] prefixes
   -h, --help      this message
 
-Env: API_PORT, RUNWIRE_DB. The Vite dev URL stays http://localhost:5173.
+Env: WEB_PORT, API_PORT, RUNWIRE_DB.
 EOF
 }
 
@@ -33,8 +35,13 @@ die() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-  --port)
-    [[ $# -ge 2 ]] || die "--port needs a value"
+  --web-port)
+    [[ $# -ge 2 ]] || die "--web-port needs a value"
+    WEB_PORT="$2"
+    shift 2
+    ;;
+  --api-port | --port)
+    [[ $# -ge 2 ]] || die "$1 needs a value"
     API_PORT="$2"
     shift 2
     ;;
@@ -62,7 +69,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ "$API_PORT" =~ ^[0-9]+$ ]] || die "--port must be a number, got \"$API_PORT\""
+[[ "$API_PORT" =~ ^[0-9]+$ ]] || die "--api-port must be a number, got \"$API_PORT\""
+[[ -z "$WEB_PORT" || "$WEB_PORT" =~ ^[0-9]+$ ]] || die "--web-port must be a number, got \"$WEB_PORT\""
 
 command -v bun >/dev/null 2>&1 || die "bun is required — https://bun.sh"
 
@@ -118,14 +126,15 @@ if [[ -n "$DB_PATH" ]]; then
   serve_args+=(--db "$DB_PATH")
 fi
 
-if [[ "$API_PORT" != 8787 ]]; then
-  say "note: packages/web/vite.config.ts proxies /api to 127.0.0.1:8787 — point it at $API_PORT too, or /api will 502"
+web_args=(run dev)
+if [[ -n "$WEB_PORT" ]]; then
+  web_args+=(--port "$WEB_PORT" --strictPort)
 fi
 
 launch api "$C_API" "$ROOT" bun run runwire "${serve_args[@]}"
-launch web "$C_WEB" "$ROOT/packages/web" bun run dev
+launch web "$C_WEB" "$ROOT/packages/web" env API_PORT="$API_PORT" bun "${web_args[@]}"
 
-say "${C_API}api${NC} http://127.0.0.1:${API_PORT}  ${C_DIM}|${NC}  ${C_WEB}web${NC} http://localhost:5173  ${C_DIM}|${NC}  Ctrl-C stops both"
+say "${C_API}api${NC} http://127.0.0.1:${API_PORT}  ${C_DIM}|${NC}  ${C_WEB}web${NC} http://localhost:${WEB_PORT:-5173}  ${C_DIM}|${NC}  Ctrl-C stops both"
 
 while :; do
   i=0

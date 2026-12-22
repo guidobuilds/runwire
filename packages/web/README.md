@@ -4,7 +4,7 @@ The Runwire web explorer. It is a React 19 + Vite + TanStack Router single-page 
 `@runwire/server` over HTTP. It has no runtime imports from the rest of the repository.
 
 ```sh
-bun run dev        # Vite dev server on :5173, proxying /api to :8787
+bun run dev        # Vite dev server on :5173, proxying /api to :8787 (or $API_PORT)
 bun run test       # Vitest + jsdom
 bun run typecheck
 bun run build
