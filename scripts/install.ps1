@@ -13,6 +13,17 @@ function Add-RunwireToUserPath([string]$Directory) {
   Write-Host "Added $Directory to your user PATH. Open a new terminal to use it everywhere."
 }
 
+function Get-Sha256([string]$Path) {
+  $stream = [IO.File]::OpenRead($Path)
+  $algorithm = [Security.Cryptography.SHA256]::Create()
+  try {
+    return [BitConverter]::ToString($algorithm.ComputeHash($stream)) -replace '-', ''
+  } finally {
+    $algorithm.Dispose()
+    $stream.Dispose()
+  }
+}
+
 function Install-Runwire {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
@@ -46,12 +57,13 @@ function Install-Runwire {
     Invoke-WebRequest -UseBasicParsing -Uri "$url/$archive.sha256" -OutFile $checksumPath
 
     $expected = (([string](Get-Content -Raw $checksumPath)).Trim() -split '\s+')[0]
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash
+    $actual = Get-Sha256 $archivePath
     if ($expected -ne $actual) {
       throw "checksum mismatch for $archive; nothing was installed"
     }
 
-    Expand-Archive -Path $archivePath -DestinationPath $work
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $work)
     $downloaded = Join-Path $work 'runwire.exe'
     $version = & $downloaded --version
     if ($LASTEXITCODE -ne 0) { throw 'The downloaded binary does not run on this system.' }

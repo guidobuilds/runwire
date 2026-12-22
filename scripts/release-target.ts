@@ -1,6 +1,6 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { ROOT } from './repo';
 
-export const ROOT = resolve(import.meta.dir, '..');
 export const DIST = join(ROOT, 'dist');
 
 const SUPPORTED = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'windows-x64'];

@@ -1,7 +1,8 @@
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { $ } from 'bun';
-import { archive, DIST, executable, isWindows, ROOT, target } from './release-target';
+import { archive, DIST, executable, isWindows, target } from './release-target';
+import { ROOT } from './repo';
 
 const staging = join(DIST, target);
 

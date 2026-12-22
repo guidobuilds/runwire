@@ -49,7 +49,7 @@ bun run smoke   # installs that archive in a temporary directory and exercises i
 
 `smoke` checks that the installer rejects a wrong checksum, installs and reinstalls, and that the
 installed binary reports its version, imports fixtures, serves the UI and API, and ignores the
-`bunfig.toml` of the directory it runs in.
+`bunfig.toml` of the directory it runs in. On Windows in CI it also checks the user `PATH`.
 
 ## Upgrade Bun
 

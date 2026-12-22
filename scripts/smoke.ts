@@ -3,13 +3,16 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { version } from '../package.json';
-import { archive, DIST, executable, isWindows, ROOT } from './release-target';
+import { archive, DIST, executable, isWindows } from './release-target';
+import { ROOT } from './repo';
 
 const work = await mkdtemp(join(tmpdir(), 'runwire-smoke-'));
 const installDir = join(work, 'bin');
 const project = join(work, 'project');
 const binary = join(installDir, executable);
 const db = join(work, 'runwire.db');
+
+const modifiesUserPath = isWindows && process.env.CI === 'true';
 
 let corruptChecksum = false;
 const downloads = Bun.serve({
@@ -46,7 +49,7 @@ function install() {
   return run([...command, join(ROOT, 'scripts', isWindows ? 'install.ps1' : 'install.sh')], {
     RUNWIRE_DOWNLOAD_URL: `http://127.0.0.1:${downloads.port}`,
     RUNWIRE_INSTALL_DIR: installDir,
-    RUNWIRE_NO_MODIFY_PATH: '1',
+    RUNWIRE_NO_MODIFY_PATH: modifiesUserPath ? '' : '1',
   });
 }
 
@@ -76,6 +79,13 @@ try {
   for (const attempt of ['install', 'reinstall']) {
     const installed = await install();
     assert.equal(installed.code, 0, `${attempt} failed: ${installed.stderr}`);
+  }
+
+  if (modifiesUserPath) {
+    const readPath = "[Environment]::GetEnvironmentVariable('Path', 'User')";
+    const { stdout } = await run(['powershell', '-NoProfile', '-Command', readPath]);
+    const entries = stdout.trim().split(';');
+    assert.equal(entries.filter((entry) => entry === installDir).length, 1, stdout);
   }
 
   const reported = await run([binary, '--version']);
