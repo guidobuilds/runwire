@@ -14,6 +14,7 @@ import {
   readProfileSignals,
   readProfileSpawns,
   readProfileTimeline,
+  readSessionLinks,
 } from '@runwire/core';
 import { parseProfileQuery } from './profile-query';
 
@@ -170,6 +171,7 @@ const PROFILE_ENDPOINTS = [
   'models',
   'context',
   'lanes',
+  'links',
 ] as const;
 
 type ProfileEndpoint = (typeof PROFILE_ENDPOINTS)[number];
@@ -337,6 +339,12 @@ export function createServer(opts: CreateServerOptions): Bun.Server<unknown> {
             return profile === null
               ? json({ error: 'session not found' }, 404)
               : json({ view: 'context', ...profile }, 200);
+          }
+          if (parsed.value.view === 'links') {
+            const links = readSessionLinks(db, id, parsed.value.query);
+            return links === null
+              ? json({ error: 'session not found' }, 404)
+              : json({ view: 'links', ...links }, 200);
           }
           const profile = readProfileMergedEvents(db, id, parsed.value.query);
           return profile === null

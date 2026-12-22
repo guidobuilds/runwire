@@ -1,6 +1,7 @@
-import type { AdapterContext, Diagnostic } from '@runwire/core';
+import type { AdapterContext, Diagnostic, DispatchReceipt } from '@runwire/core';
 import { makeDiagnostic, project, readLinesRaw } from '@runwire/core';
 import { claudeCodeAllowlist } from './allowlist';
+import { createDispatchReceiptCollector } from './dispatch-receipts';
 import { type ClaudeCodeRecord, claudeCodeRecordSchema } from './schema';
 
 const KNOWN_IGNORED_TYPES = new Set([
@@ -28,7 +29,10 @@ const HANDLED_TYPES = new Set([
 
 export type ParsedRecord = { record: ClaudeCodeRecord; line: number };
 
-export type ReadRecordsResult = { diagnostics: Diagnostic[] };
+export type ReadRecordsResult = {
+  diagnostics: Diagnostic[];
+  dispatchReceipts: DispatchReceipt[];
+};
 
 export type ReadRecords = {
   records: AsyncIterable<ParsedRecord>;
@@ -38,6 +42,7 @@ export type ReadRecords = {
 export function readRecords(ctx: AdapterContext, path: string): ReadRecords {
   const diagnostics: Diagnostic[] = [];
   let unknownCount = 0;
+  const dispatch = createDispatchReceiptCollector();
   const lineResult = { truncated: false, oversizedLines: 0 };
 
   async function* generate(): AsyncGenerator<ParsedRecord> {
@@ -57,6 +62,8 @@ export function readRecords(ctx: AdapterContext, path: string): ReadRecords {
         );
         continue;
       }
+
+      dispatch.observe(line, raw);
 
       const projected = project(raw, claudeCodeAllowlist);
       const result = claudeCodeRecordSchema.safeParse(projected);
@@ -108,6 +115,6 @@ export function readRecords(ctx: AdapterContext, path: string): ReadRecords {
 
   return {
     records: generate(),
-    result: () => ({ diagnostics }),
+    result: () => ({ diagnostics, dispatchReceipts: dispatch.receipts() }),
   };
 }

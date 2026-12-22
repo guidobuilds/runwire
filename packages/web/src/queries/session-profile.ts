@@ -17,6 +17,7 @@ import {
 import {
   fetchSessionProfileContext,
   fetchSessionProfileLanes,
+  fetchSessionProfileLinks,
   fetchSessionProfileMergedEvents,
   fetchSessionProfileModels,
   fetchSessionProfileSignals,
@@ -201,4 +202,20 @@ export function sessionProfileContextOptions(id: string, selection: ProfileConte
 
 export function useSessionProfileContext(id: string, selection: ProfileContextSelection) {
   return useQuery(sessionProfileContextOptions(id, selection));
+}
+
+export type ProfileLinksSelection = {
+  limit: number;
+  refresh?: number;
+  enabled?: boolean;
+};
+
+export function useSessionProfileLinks(id: string, selection: ProfileLinksSelection) {
+  return useQuery({
+    queryKey: ['session-profile', id, 'links', selection.limit, selection.refresh ?? 0] as const,
+    queryFn: ({ signal }) => fetchSessionProfileLinks(id, { limit: selection.limit }, signal),
+    enabled: selection.enabled ?? true,
+    placeholderData: keepPreviousData,
+    ...noRefetch,
+  });
 }

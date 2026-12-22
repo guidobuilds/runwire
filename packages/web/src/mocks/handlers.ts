@@ -55,6 +55,8 @@ export const mockSessionSummary: ApiSessionSummary = {
   descendantCount: 1,
   subagentChildCount: 4,
   subagentDescendantCount: 11,
+  launchedBy: null,
+  launchedCount: 0,
 };
 
 export const mockChildSummary: ApiSessionSummary = {

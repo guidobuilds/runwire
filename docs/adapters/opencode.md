@@ -8,11 +8,12 @@ Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '1.3.0'
 |---|---|
 | Data dir | `~/.local/share/opencode/` (Windows: `%USERPROFILE%\.local\share\opencode\`) |
 | Current store | `<data_dir>/opencode.db` — `session_v2` + `session_message` |
+| OpenWork store (optional) | `<data_dir>/openwork-v1.db`, written by OpenWork, a separate app on top of OpenCode. Same tables as the current store. Absent: ignored without a note. Unreadable or unknown schema: one log line, the other stores still import (D102) |
 | Legacy store | `<data_dir>/opencode-tui-v2.db` — V1 `session` + its own `session_message` |
 | Project | `project` table (`id`, `worktree`, `vcs`) — `worktree` = repo root |
 | Schema detection | `PRAGMA user_version` is 0 for both, so `sqlite_master` table presence decides: `session_v2` → current; `session` (no `session_v2`) → legacy; neither → not-an-OpenCode DB (diagnostic, zero bundles) |
 
-`sourceId = opencode:<origin>:<id>` (`origin ∈ current|legacy`), e.g. `opencode:current:ses_abc`. `sourcePath = sourceId` (keeps `source_path` UNIQUE). `sourceLocator` = the DB file path (many sessions share one). The current and legacy stores are both inventoried; id overlap is 0 on a real machine, so the union is independent sessions.
+`sourceId = opencode:<origin>:<id>` (`origin ∈ current|legacy|openwork`), e.g. `opencode:current:ses_abc`. `sourcePath = sourceId` (keeps `source_path` UNIQUE). `sourceLocator` = the DB file path (many sessions share one). The current and legacy stores are both inventoried; id overlap is 0 on a real machine, so the union is independent sessions.
 
 ## Data flow
 

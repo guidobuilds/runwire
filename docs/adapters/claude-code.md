@@ -1,6 +1,6 @@
 # Adapter: Claude Code
 
-Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '2.1.0'`. `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up.
+Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '2.2.0'` (adds dispatch receipts, [orca.md](../orca.md)). `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up.
 
 Based on structure-only inspection of CLI versions 2.1.22x–2.1.251 on macOS (2026-08-29). Validated on the inspected machine (2026-08-30): 731 sources (367 root, 364 subagent), zero parse failures, cold scan 1.3 s / warm rescan 22 ms. Fields marked *(newer)* were only seen in the latest versions.
 

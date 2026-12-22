@@ -23,6 +23,8 @@
       "@runwire/adapter-claude-code": ["./packages/adapter-claude-code/src/index.ts"],
       "@runwire/adapter-opencode": ["./packages/adapter-opencode/src/index.ts"],
       "@runwire/adapter-pi": ["./packages/adapter-pi/src/index.ts"],
+      "@runwire/adapter-codex": ["./packages/adapter-codex/src/index.ts"],
+      "@runwire/orchestrator-orca": ["./packages/orchestrator-orca/src/index.ts"],
       "@runwire/server": ["./packages/server/src/index.ts"],
       "@/*": ["./packages/web/src/*"]
     }

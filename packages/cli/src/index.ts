@@ -3,6 +3,7 @@ import { adapters } from './adapters';
 import { runDiscover } from './commands/discover';
 import { runImport } from './commands/import';
 import { assertBindHost, runServe } from './commands/serve';
+import { linkSources } from './link-sources';
 import { streamOutput } from './output';
 
 const USAGE = `Usage:
@@ -46,6 +47,7 @@ async function main(argv: string[]): Promise<number> {
     }
     return runImport({
       adapters,
+      linkSources,
       output: streamOutput,
       adapterId: values.adapter,
       home: values.home,
@@ -133,7 +135,7 @@ async function main(argv: string[]): Promise<number> {
       await streamOutput.err(USAGE);
       return 2;
     }
-    return runServe({ ...values, output: streamOutput });
+    return runServe({ ...values, output: streamOutput }, { linkSources });
   }
 
   await streamOutput.err(

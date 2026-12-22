@@ -36,7 +36,7 @@ export function createClaudeCodeAdapter(): HarnessAdapter {
   return {
     id: 'claude-code',
     displayName: 'Claude Code',
-    adapterVersion: '2.1.0',
+    adapterVersion: '2.2.0',
     capabilities: CAPABILITIES,
     allowlist: claudeCodeAllowlist,
     probe,

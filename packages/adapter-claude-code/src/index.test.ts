@@ -182,8 +182,8 @@ describe('claude-code adapter: MCP identity from proven mcp__server__tool names'
 });
 
 describe('claude-code adapter: metadata', () => {
-  test('adapterVersion reflects the MCP-identity output change', () => {
-    expect(createClaudeCodeAdapter().adapterVersion).toBe('2.1.0');
+  test('adapterVersion reflects the dispatch-receipt output change', () => {
+    expect(createClaudeCodeAdapter().adapterVersion).toBe('2.2.0');
   });
 });
 

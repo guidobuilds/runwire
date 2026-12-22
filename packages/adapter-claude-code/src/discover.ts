@@ -73,9 +73,9 @@ async function computeSourceBundle(
       line: number;
     }> = [];
     for await (const r of recordStream) parsed.push(r);
-    const { diagnostics: recordDiagnostics } = result();
+    const { diagnostics: recordDiagnostics, dispatchReceipts } = result();
 
-    return await computeBundle({
+    const bundle = await computeBundle({
       harnessId: HARNESS_ID,
       sessionId: input.sessionId,
       isRoot: input.isRoot,
@@ -87,6 +87,7 @@ async function computeSourceBundle(
       fallbackCwd: input.fallbackCwd,
       ctx,
     });
+    return dispatchReceipts.length > 0 ? { ...bundle, dispatchReceipts } : bundle;
   } catch (err) {
     const diagnostic: Diagnostic = makeDiagnostic(
       'error',

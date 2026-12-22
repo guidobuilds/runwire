@@ -38,8 +38,10 @@ category, subagent lineage and an ordered timeline. See
 | OpenCode | supported | `~/.local/share/opencode/*.db` (SQLite, read-only) |
 | Pi | supported | `~/.pi/agent/sessions/**` (JSONL) |
 | Gentle Shell | supported | isolated home plus `gentle-agents/sessions` trees |
-| Codex | planned | — |
+| Codex | supported | `~/.codex/sessions/**` (JSONL, also zstd) |
 | Grok Build | planned | — |
+
+Sessions that [Orca](docs/orca.md) launched, assigned work to or messaged are linked across harnesses.
 
 Unavailable signals stay `NULL`; nothing is inferred. Coverage per signal is in
 [docs/usage/what-runwire-knows.md](docs/usage/what-runwire-knows.md#harness-coverage).
@@ -82,7 +84,7 @@ runwire serve    [--db <path>] [--host <host>] [--port <n>] [--no-titles] [--exp
 ```
 
 The default database is `~/.runwire/runwire.db`. `--db :memory:` is supported. Adapter ids:
-`claude-code`, `opencode`, `pi`, `gentle-shell`. Full reference:
+`claude-code`, `opencode`, `pi`, `gentle-shell`, `codex`. Full reference:
 [docs/usage/commands.md](docs/usage/commands.md).
 
 `runwire serve` binds to loopback only. `--expose` allows a non-loopback bind and prints a warning:
@@ -111,7 +113,7 @@ Roadmap, without dates:
 
 - Stabilize the data contract and publish the first tagged release.
 - Finish the session-profile UI.
-- Add Codex and Grok Build adapters.
+- Add a Grok Build adapter.
 - Publish installable packages.
 
 ## Security

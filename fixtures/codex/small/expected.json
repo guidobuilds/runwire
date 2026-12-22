@@ -1,0 +1,59 @@
+{
+  "sessions": [
+    {
+      "id": "codex:c0de0000-0000-7000-8000-000000000001",
+      "harnessId": "codex",
+      "projectKey": "example.com/org/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "gitBranch": "main",
+      "gitCommit": "abc1234",
+      "startedAt": "2026-01-01T10:00:00.000Z",
+      "endedAt": "2026-01-01T10:00:30.000Z",
+      "durationMs": 30000,
+      "modelPrimary": "gpt-test-1",
+      "modelPrimaryProvider": "openai",
+      "modelChanges": 1,
+      "modePrimary": "default",
+      "modeChanges": 1,
+      "effort": "high",
+      "uncachedInput": 1300,
+      "cachedInput": 1500,
+      "output": 120,
+      "reasoningOutput": 25,
+      "turns": 2,
+      "apiCalls": 3,
+      "toolCalls": 7,
+      "compactions": 1,
+      "initiatorKind": "human",
+      "initiatorSurface": "cli",
+      "harnessVersionFirst": "0.150.0",
+      "harnessVersionLast": "0.150.0",
+      "sourceSize": 6044,
+      "sourcePath": ".codex/sessions/2026/01/01/rollout-2026-01-01T10-00-00-c0de0000-0000-7000-8000-000000000001.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000001": {
+      "turn": 2,
+      "call": 3,
+      "tool": 7,
+      "compaction": 1,
+      "model-change": 1,
+      "mode-change": 1
+    }
+  },
+  "toolCounts": {
+    "codex:c0de0000-0000-7000-8000-000000000001": {
+      "exec": 2,
+      "write": 1,
+      "mcp": 1,
+      "web": 1,
+      "search": 1,
+      "plan": 1
+    }
+  },
+  "diagnostics": {
+    "codex:c0de0000-0000-7000-8000-000000000001": []
+  }
+}

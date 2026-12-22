@@ -83,7 +83,7 @@ describe('claude-code: automatic historical MCP-identity backfill (real fixture 
 
     const current = await importAll({ adapters: [createClaudeCodeAdapter()], db, ctx });
     expect(reportFor(current, 'claude-code').discovered).toBeGreaterThan(0);
-    expect(readImportedVersion(db, 'claude-code')).toBe('2.1.0');
+    expect(readImportedVersion(db, 'claude-code')).toBe('2.2.0');
     const backfilled = db
       .query(
         "SELECT mcp_server, mcp_tool FROM steps WHERE tool_name = 'mcp__plugin_engram_engram__mem_save'",
@@ -95,7 +95,7 @@ describe('claude-code: automatic historical MCP-identity backfill (real fixture 
     const third = await importAll({ adapters: [createClaudeCodeAdapter()], db, ctx });
     expect(reportFor(third, 'claude-code').discovered).toBe(0);
     expect(reportFor(third, 'claude-code').skipped).toBeGreaterThan(0);
-    expect(readImportedVersion(db, 'claude-code')).toBe('2.1.0');
+    expect(readImportedVersion(db, 'claude-code')).toBe('2.2.0');
   });
 
   test('a root that vanishes after probe does not prune history or record success', async () => {
@@ -106,7 +106,7 @@ describe('claude-code: automatic historical MCP-identity backfill (real fixture 
     await importAll({ adapters: [createClaudeCodeAdapter()], db, ctx: ctxWithFs(real) });
     const before = sessionCount(db);
     expect(before).toBeGreaterThan(0);
-    expect(readImportedVersion(db, 'claude-code')).toBe('2.1.0');
+    expect(readImportedVersion(db, 'claude-code')).toBe('2.2.0');
 
     const second = await importAll({
       adapters: [createClaudeCodeAdapter()],

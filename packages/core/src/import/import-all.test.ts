@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createMemoryFs } from '../adapter/fs.memory';
 import type { AdapterContext } from '../adapter/types';
 import type { HarnessAdapter } from '../contract/adapter';
+import type { LinkSource, SessionLinkRecord } from '../contract/links';
 import type { Diagnostic, SessionBundle, SourceRef } from '../contract/types';
 import { readImportedVersion } from '../store/persist';
 import { openStore } from '../store/store';
@@ -1010,5 +1011,108 @@ describe('importAll: automatic version refresh and completion marker (D82)', () 
     });
     expect(reportFor(retry, 'fake').discovered).toBe(1);
     expect(readImportedVersion(db, 'fake')).toBe('1.0.0');
+  });
+});
+
+describe('importAll link sources', () => {
+  const link: SessionLinkRecord = {
+    id: 'l1',
+    kind: 'launch',
+    at: '2026-01-01T00:00:00.000Z',
+    from: { nativeId: 'nobody' },
+    to: { nativeId: 'nobody-else' },
+  };
+  const good: LinkSource = {
+    id: 'good',
+    displayName: 'Good',
+    probe: async () => ({ installed: true, notes: [] }),
+    read: async () => ({
+      links: [link, { ...link, id: 'bad id' }],
+      diagnostics: [
+        { level: 'warn', code: 'x', message: 'm', count: 2 },
+        { level: 'warn', code: 'x', message: 'm' },
+      ],
+    }),
+  };
+  const broken: LinkSource = {
+    id: 'broken',
+    displayName: 'Broken',
+    probe: async () => ({ installed: true, notes: [] }),
+    read: async () => {
+      throw new TypeError('secret detail');
+    },
+  };
+
+  test('a failing source does not stop the rest and only a label is reported', async () => {
+    const { db } = openStore(':memory:');
+    const logged: string[] = [];
+    const ctx = opencodeCtx();
+    ctx.log.error = (m: string) => {
+      logged.push(m);
+    };
+
+    const report = await importAll({ adapters: [], db, ctx, linkSources: [broken, good] });
+
+    expect(report.perLinkSource).toEqual({
+      broken: {
+        installed: true,
+        read: 0,
+        failed: 0,
+        diagnostics: [],
+        error: 'broken: TypeError',
+      },
+      good: { installed: true, read: 2, failed: 1, diagnostics: [{ code: 'x', count: 3 }] },
+    });
+    expect(report.links).toEqual([
+      {
+        source: 'good',
+        kind: 'launch',
+        status: 'pending',
+        reason: 'sender-not-imported',
+        count: 1,
+      },
+    ]);
+    expect(logged.join()).not.toContain('secret');
+  });
+
+  test('stored links are resolved even without link sources', async () => {
+    const { db } = openStore(':memory:');
+    await importAll({ adapters: [], db, ctx: opencodeCtx(), linkSources: [good] });
+    db.run("UPDATE session_links SET status = 'linked'");
+    const report = await importAll({ adapters: [], db, ctx: opencodeCtx() });
+    expect(report.links).toBeUndefined();
+    expect(db.query('SELECT status FROM session_links').get()).toEqual({ status: 'pending' });
+  });
+});
+
+describe('importAll link order', () => {
+  test('a child imported before its parent links on the later import', async () => {
+    const { db } = openStore(':memory:');
+    const scenario = (id: string): HarnessAdapter => ({
+      ...createFakeAdapter({ scenarios: [id] }),
+      sourceExists: async () => true,
+    });
+    const source: LinkSource = {
+      id: 'orca',
+      displayName: 'Orca',
+      probe: async () => ({ installed: true, notes: [] }),
+      read: async () => ({
+        links: [
+          {
+            id: 'l1',
+            kind: 'launch',
+            at: '2026-02-01T00:00:00.000Z',
+            from: { nativeId: 'root' },
+            to: { nativeId: 'titled' },
+          },
+        ],
+        diagnostics: [],
+      }),
+    };
+    const run = (id: string) =>
+      importAll({ adapters: [scenario(id)], db, ctx: opencodeCtx(), linkSources: [source] });
+
+    expect((await run('titled')).links?.[0]?.status).toBe('pending');
+    expect((await run('root')).links?.[0]?.status).toBe('linked');
   });
 });

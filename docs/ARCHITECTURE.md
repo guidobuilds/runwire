@@ -26,6 +26,8 @@ packages/core/                 types, SQLite store, import orchestrator, contrac
 packages/adapter-claude-code/  Claude Code adapter
 packages/adapter-opencode/     OpenCode adapter
 packages/adapter-pi/           Pi and Gentle Shell adapters
+packages/adapter-codex/        Codex adapter
+packages/orchestrator-orca/    Orca session links ([orca.md](orca.md))
 packages/cli/                  composition root (D76): adapter registry + the `runwire` command
 packages/server/               local HTTP API over SQLite
 packages/web/                  web explorer; talks to the server over HTTP only
@@ -36,8 +38,9 @@ fixtures/<harness>/            redacted sessions: versions, subagents, canary, m
 |---|---|
 | `core` | nothing from the repo |
 | `adapter-*` | `@runwire/core` only (never another adapter) |
+| `orchestrator-*` | `@runwire/core` only |
 | `server` | `@runwire/core` only |
-| `cli` | `@runwire/core`, `@runwire/adapter-*` and `@runwire/server` — the only package that knows which adapters exist |
+| `cli` | `@runwire/core`, `@runwire/adapter-*`, `@runwire/orchestrator-*` and `@runwire/server` — the only package that knows which adapters and link sources exist |
 | `web` | no runtime repo imports; it talks to the server over HTTP |
 
 Enforced by `.dependency-cruiser.cjs` inside `bun run lint`.
@@ -85,7 +88,10 @@ type Capability =
   | 'subagents' | 'cost' | 'title' | 'git' | 'initiator'
   | 'steps.errors' | 'steps.harness' | 'steps.toolDurations';
 
-type SessionBundle = { project: Project; session: Session; steps: Step[]; diagnostics: Diagnostic[] };
+type SessionBundle = {
+  project: Project; session: Session; steps: Step[]; diagnostics: Diagnostic[];
+  dispatchReceipts?: DispatchReceipt[];  // work this session dispatched through an orchestrator (orca.md)
+};
 
 type Project = {
   key: string;                         // normalized remote → repo root → cwd (D8, D9)
@@ -188,6 +194,10 @@ session_tool_counts(session_id → sessions, category, count, PK (session_id, ca
 diagnostics(session_id → sessions, level, code, message, line, count)
 rollups(session_id PK → sessions, uncached_input, cached_input, cache_write, output, reasoning_output,
         api_calls, tool_calls, compactions, descendants)          -- inclusive totals, recomputed by core after each import
+dispatch_receipts(session_id → sessions, source, dispatch_id, call_id, called_at, returned_at, PK (session_id, source, dispatch_id))
+session_links(id PK, source, at, dispatch_id, message_type,
+        recorded_kind, from_* / to_* native ids and missing reasons,            -- evidence, kept across imports
+        kind, status, reason, from_session_id, to_session_id, from_step_seq)    -- recomputed each import; no FK, a session may be missing
 ```
 
 | `steps.kind` | Columns used |
@@ -217,6 +227,10 @@ batched over the requested page/slice — never one query per row.
 | `subagentChildCount` | Immediate children with `relation = 'subagent'`. |
 | `descendantCount` | Every descendant (`rollups.descendants`, all relations). |
 | `subagentDescendantCount` | Descendants with `relation = 'subagent'`, self excluded. Traversal follows every `parent_id` edge regardless of `relation`, so a teammate/fork branch neither counts itself nor prunes the walk to its own subagent children. Cycle-guarded. |
+
+Two more fields come from `session_links` and are independent of the tree: `launchedBy` (the session that
+launched this one through an orchestrator, or `null`) and `launchedCount` (how many sessions it launched).
+They change no other field (D100).
 
 `childCount`/`descendantCount` are unchanged; the two subagent counters are
 additive. The web sessions table surfaces them as the display-only (not
@@ -256,7 +270,7 @@ unchanged.
 ## 6. Import flow
 
 ```text
-importAll({ adapters, db, ctx }) — adapters come from the composition root (D76), never from core
+importAll({ adapters, linkSources, db, ctx }) — adapters come from the composition root (D76), never from core
 for each adapter:
   marker = SELECT imported_version FROM harnesses WHERE id = adapter.id   -- READ BEFORE the metadata upsert
   upsert harnesses SET adapter_version = adapter.adapterVersion           -- installed metadata, marker untouched
@@ -287,6 +301,8 @@ for each adapter:
   link      parent_id from bundles; for a flattened depth-2+ child, recover its immediate parent when exactly one
             agent step at depth N-1 in the same tree owns its spawn_call_id; steps.child_id = the child whose spawn_call_id equals that step's call_id
             depth as declared by the adapter; unresolved parent → diagnostic `orphan-child`, child kept as a root
+  links     for each link source: probe, read, upsert session_links; then resolve every link from the database
+            (orca.md). A failing source is reported and stops nothing. Links never touch parent_id or rollups (D100)
   rollups   exclusive = the row; inclusive = row + all descendants (turns copied from the root, not summed)
   aggregates per project and per harness, from root sessions
 ```
@@ -314,6 +330,8 @@ Foreign-key policy: `sessions.model_primary_id` and `steps.model_id` are hard FK
 | Mechanism | Rule |
 |---|---|
 | Allowlist as data | `allowlist: Projection` names the only keys kept from a raw record; applied before Zod validation. |
+| Reads before projection | Two narrow extractors read the raw record first and discard it. Dispatch receipts (Claude Code, Codex) let out only dispatch ids, the call id and two timestamps ([orca.md](orca.md)). Codex error detection lets out one boolean per tool result. |
+| Link sources | Every column is named in SQL and JSON columns are read field by field. Only ids, enums and timestamps are kept (D101). |
 | Canary fixture | `fixtures/<harness>/canary/`: every content field = `RUNWIRE_CANARY_<n>`. The sentinel must appear in no bundle field. |
 | Diagnostics | Fixed code + message (≤ 200 chars, no newlines); never record content. |
 | Titles | Written only when `ctx.privacy.titles` at import; otherwise never on disk (D7, D71). |

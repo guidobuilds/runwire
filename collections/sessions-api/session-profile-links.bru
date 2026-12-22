@@ -1,0 +1,33 @@
+meta {
+  name: Get session profile links
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/sessions/:id/profile/links?limit=50
+  body: none
+  auth: none
+}
+
+params:query {
+  limit: 50
+}
+
+params:path {
+  id: claude-code:<rootUuid>
+}
+
+docs {
+  Sessions linked to this one by launches, assigned work and messages. Links add
+  no tokens or cost to any figure.
+
+  The only query parameter is `limit` (integer 1..500, default 50), applied to
+  each group. Any other parameter is a `400` naming it.
+
+  Returns `{ view: "links", launchedBy, launched, assignedBy, assigned,
+  messages }`. `launchedBy` is `null` or a peer with `source`, `at` and `stepSeq`.
+  Each group is `{ total, items }`; items carry `peer`, `firstAt`, `lastAt` and
+  either `count` or, for messages, `sent` and `received`. A missing session is
+  `404`.
+}

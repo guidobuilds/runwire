@@ -1,13 +1,29 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { AdapterContext, Session, SessionBundle, StepKind, ToolCategory } from '@runwire/core';
+import type {
+  AdapterContext,
+  DispatchReceipt,
+  Session,
+  SessionBundle,
+  StepKind,
+  ToolCategory,
+} from '@runwire/core';
 import { createBunFs } from '@runwire/core';
 import { createClaudeCodeAdapter } from './index';
 
 const FIXTURES_ROOT = join(import.meta.dir, '..', '..', '..', 'fixtures', 'claude-code');
 
-const CASES = ['small', 'medium', 'subagents', 'old-version', 'dispatch', 'malformed', 'canary'];
+const CASES = [
+  'small',
+  'medium',
+  'subagents',
+  'old-version',
+  'dispatch',
+  'malformed',
+  'canary',
+  'orca',
+];
 
 type ExpectedSession = Omit<Session, 'sourceMtime' | 'sourcePath'> & { sourcePath: string };
 type ExpectedDiagnostic = { level: string; code: string; count?: number };
@@ -16,6 +32,7 @@ type Expected = {
   stepCounts: Record<string, Partial<Record<StepKind, number>>>;
   toolCounts: Record<string, Partial<Record<ToolCategory, number>>>;
   diagnostics: Record<string, ExpectedDiagnostic[]>;
+  dispatchReceipts?: Record<string, DispatchReceipt[]>;
 };
 
 function contextFor(name: string): AdapterContext {
@@ -63,7 +80,17 @@ async function computeExpected(name: string): Promise<Expected> {
     }));
   }
 
-  return { sessions, stepCounts, toolCounts, diagnostics };
+  const receipts = bundles.flatMap((b) =>
+    b.dispatchReceipts ? [[b.session.id, b.dispatchReceipts] as const] : [],
+  );
+
+  return {
+    sessions,
+    stepCounts,
+    toolCounts,
+    diagnostics,
+    ...(receipts.length > 0 ? { dispatchReceipts: Object.fromEntries(receipts) } : {}),
+  };
 }
 
 function expectedPath(name: string): string {

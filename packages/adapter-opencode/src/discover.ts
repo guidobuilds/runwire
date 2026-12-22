@@ -3,15 +3,18 @@ import { makeDiagnostic } from '@runwire/core';
 import type { ComputeSessionInput } from './compute';
 import { computeBundle, computeDepth } from './compute';
 import {
+  type DbOrigin,
+  isOptionalOrigin,
   OPENCODE_ORIGINS,
   opencodeDataDir,
   opencodeDbPath,
   parseIdFromSourceId,
   parseOriginFromSourceId,
+  sessionTableFor,
   sourceIdFor,
   sourceLocatorFor,
 } from './paths';
-import { readOrigin } from './records';
+import { type OriginRecords, readOrigin } from './records';
 
 const HARNESS_ID = 'opencode';
 
@@ -64,32 +67,37 @@ export async function probe(
   let installed = false;
   for (const origin of OPENCODE_ORIGINS) {
     const path = opencodeDbPath(ctx, origin);
-    const stat = await ctx.fs.stat(path);
-    if (!stat) {
-      notes.push(`${origin}: ${path} not found`);
+    const optional = isOptionalOrigin(origin);
+    const present = optional ? await isPresent(ctx, path) : (await ctx.fs.stat(path)) !== undefined;
+    if (!present) {
+      if (!optional) notes.push(`${origin}: ${path} not found`);
       continue;
     }
     installed = true;
-    const count = await countSessions(ctx, path);
+    const count = await countSessions(ctx, origin);
     notes.push(`${origin}: ${path} (${count} sessions)`);
   }
   if (!installed) return { installed: false, roots: [], notes: [`${dataDir} not found`] };
   return { installed: true, roots: [dataDir], notes };
 }
 
-async function countSessions(ctx: AdapterContext, path: string): Promise<number> {
+async function isPresent(ctx: AdapterContext, path: string): Promise<boolean> {
+  try {
+    return (await ctx.fs.stat(path)) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+async function countSessions(ctx: AdapterContext, origin: DbOrigin): Promise<number> {
   let reader: SqliteReader | undefined;
   try {
-    reader = ctx.fs.openSqliteReadonly(path);
+    reader = ctx.fs.openSqliteReadonly(opencodeDbPath(ctx, origin));
     const tables = reader.all<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );
     const names = new Set(tables.map((t) => t.name));
-    const table = names.has('session_v2')
-      ? 'session_v2'
-      : names.has('session')
-        ? 'session'
-        : undefined;
+    const table = sessionTableFor(origin, names);
     if (!table) return 0;
     const rows = reader.all<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`);
     return rows[0]?.c ?? 0;
@@ -100,15 +108,32 @@ async function countSessions(ctx: AdapterContext, path: string): Promise<number>
   }
 }
 
+async function readForDiscover(
+  ctx: AdapterContext,
+  origin: DbOrigin,
+): Promise<OriginRecords | undefined> {
+  const records = await readOrigin(ctx, origin);
+  const failed = records.diagnostics.some(
+    (d) => d.code === 'source-read-failed' && d.level === 'error',
+  );
+  if (isOptionalOrigin(origin)) {
+    const unknownSchema =
+      records.kind === 'not-opencode' && (await isPresent(ctx, opencodeDbPath(ctx, origin)));
+    if (!failed && !unknownSchema) return records;
+    ctx.log.error(`opencode: optional origin ${origin} skipped (source-read-failed)`);
+    return undefined;
+  }
+  if (!failed) return records;
+  ctx.log.error(`opencode: origin ${origin} read failed (source-read-failed)`);
+  const error = new Error(`opencode ${origin} source-read-failed`) as Error & { code: string };
+  error.code = 'source-read-failed';
+  throw error;
+}
+
 export async function* discover(ctx: AdapterContext, known: Known): AsyncIterable<SessionBundle> {
   for (const origin of OPENCODE_ORIGINS) {
-    const records = await readOrigin(ctx, origin);
-    if (records.diagnostics.some((d) => d.code === 'source-read-failed' && d.level === 'error')) {
-      ctx.log.error(`opencode: origin ${origin} read failed (source-read-failed)`);
-      const error = new Error(`opencode ${origin} source-read-failed`) as Error & { code: string };
-      error.code = 'source-read-failed';
-      throw error;
-    }
+    const records = await readForDiscover(ctx, origin);
+    if (!records) continue;
     const sessionsById = new Map(records.sessions.map((s) => [s.id, s]));
     const sorted = [...records.sessions].sort((a, b) => a.id.localeCompare(b.id));
 
@@ -152,11 +177,7 @@ export async function sourceExists(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );
     const names = new Set(tables.map((t) => t.name));
-    const table = names.has('session_v2')
-      ? 'session_v2'
-      : names.has('session')
-        ? 'session'
-        : undefined;
+    const table = sessionTableFor(origin, names);
     if (!table) return true;
     const rows = reader.all(`SELECT id FROM ${table} WHERE id = ?`, [id]);
     return rows.length > 0;

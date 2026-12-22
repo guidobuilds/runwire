@@ -131,3 +131,17 @@ describe('ensureDbDir', () => {
     }
   });
 });
+
+test('an explicit home ignores environment paths that point at the real user data', () => {
+  const previous = process.env.ORCA_USER_DATA_PATH;
+  process.env.ORCA_USER_DATA_PATH = '/real/orca';
+  try {
+    expect(createContext({ titles: true }).env.ORCA_USER_DATA_PATH).toBe('/real/orca');
+    expect(
+      createContext({ home: '/tmp/other', titles: true }).env.ORCA_USER_DATA_PATH,
+    ).toBeUndefined();
+  } finally {
+    if (previous === undefined) delete process.env.ORCA_USER_DATA_PATH;
+    else process.env.ORCA_USER_DATA_PATH = previous;
+  }
+});

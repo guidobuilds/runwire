@@ -1,0 +1,9 @@
+{"timestamp":"2026-01-16T10:00:00.000Z","type":"session_meta","payload":{"id":"c0de0000-0000-7000-8000-000000000016","timestamp":"2026-01-16T10:00:00.000Z","cwd":"/home/u/proj","originator":"codex_sdk_ts","cli_version":"0.98.0","source":"exec","model_provider":"openai"}}
+{"timestamp":"2026-01-16T10:00:01.000Z","type":"turn_context","payload":{"model":"gpt-old"}}
+{"timestamp":"2026-01-16T10:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}
+{"timestamp":"2026-01-16T10:00:03.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":1,"total_tokens":110},"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":1,"total_tokens":110}}}}
+{"timestamp":"2026-01-16T10:00:04.000Z","type":"turn_context","payload":{"model":"gpt-old"}}
+{"timestamp":"2026-01-16T10:00:05.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"timestamp":"2026-01-16T10:00:06.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":160,"cached_input_tokens":40,"output_tokens":15,"reasoning_output_tokens":1,"total_tokens":175},"last_token_usage":{"input_tokens":60,"cached_input_tokens":20,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":65}}}}
+{"timestamp":"2026-01-16T10:00:07.000Z","type":"event_msg","payload":{"type":"user_message","message":"second"}}
+{"timestamp":"2026-01-16T10:00:08.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30,"cached_input_tokens":0,"output_tokens":3,"reasoning_output_tokens":0,"total_tokens":33},"last_token_usage":{"input_tokens":30,"cached_input_tokens":0,"output_tokens":3,"reasoning_output_tokens":0,"total_tokens":33}}}}

@@ -4,6 +4,7 @@ import type { AdapterContext, RunwireFs } from '../adapter/types';
 import type { Known } from '../contract/adapter';
 import { makeDiagnostic } from '../contract/diagnostic';
 import type {
+  DispatchReceipt,
   Project,
   Session,
   SessionBundle,
@@ -248,6 +249,28 @@ function replaceToolCounts(db: Database, sessionId: string, steps: Step[]): void
   }
 }
 
+function replaceDispatchReceipts(
+  db: Database,
+  sessionId: string,
+  receipts: DispatchReceipt[],
+): void {
+  db.run('DELETE FROM dispatch_receipts WHERE session_id = ?', [sessionId]);
+  for (const r of receipts) {
+    db.run(
+      `INSERT INTO dispatch_receipts (session_id, source, dispatch_id, call_id, called_at, returned_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      [
+        sessionId,
+        r.source,
+        r.dispatchId,
+        r.callId ?? null,
+        r.calledAt ?? null,
+        r.returnedAt ?? null,
+      ],
+    );
+  }
+}
+
 function replaceDiagnostics(
   db: Database,
   sessionId: string,
@@ -274,6 +297,7 @@ export function persistBundle(db: Database, bundle: SessionBundle, titles: boole
     replaceSteps(db, b.session.id, b.steps, modelIds);
     replaceToolCounts(db, b.session.id, b.steps);
     replaceDiagnostics(db, b.session.id, b.diagnostics);
+    replaceDispatchReceipts(db, b.session.id, b.dispatchReceipts ?? []);
   });
   run(bundle);
 }
@@ -321,6 +345,7 @@ export function persistInvalidBundle(
     replaceDiagnostics(db, id, [diagnostic]);
     db.run('DELETE FROM steps WHERE session_id = ?', [id]);
     db.run('DELETE FROM session_tool_counts WHERE session_id = ?', [id]);
+    replaceDispatchReceipts(db, id, []);
   });
   run();
   return true;

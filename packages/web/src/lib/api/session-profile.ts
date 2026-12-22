@@ -1,4 +1,10 @@
 import type {
+  ApiLauncher,
+  ApiLinkGroup,
+  ApiLinkPeer,
+  ApiMessagePeer,
+  ApiPeerActivity,
+  ApiSessionLinks,
   CacheBreak,
   ContextMetrics,
   CostSummary,
@@ -40,6 +46,8 @@ export type SessionProfileMergedEvents = MergedEventsResponse & { view: 'merged'
 export type SessionProfileModels = ModelsResponse & { view: 'models' };
 export type SessionProfileContext = ProfileContextResponse & { view: 'context' };
 export type SessionProfileLanes = LanesResponse & { view: 'lanes' };
+export type SessionProfileLinks = ApiSessionLinks & { view: 'links' };
+export type LinksRequest = { limit?: number };
 export type LanesRequest = { scope?: Scope };
 
 export type SpawnsRequest = ProfileSpawnsQuery;
@@ -49,7 +57,7 @@ export type MergedEventsRequest = MergedEventsQuery;
 
 function path(
   id: string,
-  endpoint: 'spawns' | 'signals' | 'timeline' | 'events' | 'models' | 'context' | 'lanes',
+  endpoint: 'spawns' | 'signals' | 'timeline' | 'events' | 'models' | 'context' | 'lanes' | 'links',
 ): string {
   return `/api/sessions/${encodeURIComponent(id)}/profile/${endpoint}`;
 }
@@ -845,4 +853,89 @@ export async function fetchSessionProfileContext(
 ): Promise<SessionProfileContext> {
   const response = await apiFetch<unknown>(path(id, 'context'), { signal });
   return normalizeContext(response);
+}
+
+const invalidLinks = () => new TypeError('invalid session profile links response');
+
+function normalizeLinkPeer(value: unknown): ApiLinkPeer {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !isRecord(value.harness) ||
+    typeof value.harness.id !== 'string' ||
+    typeof value.harness.displayName !== 'string' ||
+    !(value.startedAt === null || typeof value.startedAt === 'string')
+  )
+    throw invalidLinks();
+  return {
+    id: value.id,
+    name: value.name,
+    harness: { id: value.harness.id, displayName: value.harness.displayName },
+    startedAt: value.startedAt,
+  };
+}
+
+function normalizeLauncher(value: unknown): ApiLauncher | null {
+  if (value === null) return null;
+  if (
+    !isRecord(value) ||
+    typeof value.source !== 'string' ||
+    typeof value.at !== 'string' ||
+    !(value.stepSeq === null || typeof value.stepSeq === 'number')
+  )
+    throw invalidLinks();
+  return {
+    ...normalizeLinkPeer(value),
+    source: value.source,
+    at: value.at,
+    stepSeq: value.stepSeq,
+  };
+}
+
+function normalizeLinkGroup<T>(value: unknown, item: (raw: unknown) => T): ApiLinkGroup<T> {
+  if (!isRecord(value) || typeof value.total !== 'number' || !Array.isArray(value.items))
+    throw invalidLinks();
+  return { total: value.total, items: value.items.map(item) };
+}
+
+function normalizePeerSpan(value: unknown) {
+  if (!isRecord(value) || typeof value.firstAt !== 'string' || typeof value.lastAt !== 'string')
+    throw invalidLinks();
+  return { peer: normalizeLinkPeer(value.peer), firstAt: value.firstAt, lastAt: value.lastAt };
+}
+
+function normalizePeerActivity(value: unknown): ApiPeerActivity {
+  if (!isRecord(value) || typeof value.count !== 'number') throw invalidLinks();
+  return { ...normalizePeerSpan(value), count: value.count };
+}
+
+function normalizeMessagePeer(value: unknown): ApiMessagePeer {
+  if (!isRecord(value) || typeof value.sent !== 'number' || typeof value.received !== 'number')
+    throw invalidLinks();
+  return { ...normalizePeerSpan(value), sent: value.sent, received: value.received };
+}
+
+function normalizeLinks(value: unknown): SessionProfileLinks {
+  if (!isRecord(value)) throw invalidLinks();
+  return {
+    view: 'links',
+    launchedBy: normalizeLauncher(value.launchedBy),
+    launched: normalizeLinkGroup(value.launched, normalizePeerActivity),
+    assignedBy: normalizeLinkGroup(value.assignedBy, normalizePeerActivity),
+    assigned: normalizeLinkGroup(value.assigned, normalizePeerActivity),
+    messages: normalizeLinkGroup(value.messages, normalizeMessagePeer),
+  };
+}
+
+export async function fetchSessionProfileLinks(
+  id: string,
+  request: LinksRequest = {},
+  signal?: AbortSignal,
+): Promise<SessionProfileLinks> {
+  const response = await apiFetch<unknown>(
+    `${path(id, 'links')}${search({ limit: request.limit })}`,
+    { signal },
+  );
+  return normalizeLinks(response);
 }

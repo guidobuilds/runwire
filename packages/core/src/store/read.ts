@@ -1,4 +1,5 @@
 import type { Database, SQLQueryBindings } from 'bun:sqlite';
+import { collectLaunchedCounts, collectLaunchers } from './session-links';
 
 export type ApiTokenTotals = {
   uncachedInput: number;
@@ -6,6 +7,13 @@ export type ApiTokenTotals = {
   cacheWrite: number;
   output: number;
   reasoningOutput: number;
+};
+
+export type ApiSessionLauncher = {
+  id: string;
+  name: string;
+  harness: { id: string; displayName: string };
+  source: string;
 };
 
 export type ApiSessionSummary = {
@@ -39,6 +47,8 @@ export type ApiSessionSummary = {
   descendantCount: number;
   subagentChildCount: number;
   subagentDescendantCount: number;
+  launchedBy: ApiSessionLauncher | null;
+  launchedCount: number;
 };
 
 export type ApiSessionDetail = ApiSessionSummary & {
@@ -172,6 +182,8 @@ type SummaryCounts = {
   childCounts: Map<string, number>;
   subagentChildCounts: Map<string, number>;
   subagentDescendantCounts: Map<string, number>;
+  launchers: Map<string, ApiSessionLauncher>;
+  launchedCounts: Map<string, number>;
 };
 
 function toSummary(
@@ -230,6 +242,8 @@ function toSummary(
     descendantCount: row.r_descendants ?? 0,
     subagentChildCount: counts.subagentChildCounts.get(row.id) ?? 0,
     subagentDescendantCount: counts.subagentDescendantCounts.get(row.id) ?? 0,
+    launchedBy: counts.launchers.get(row.id) ?? null,
+    launchedCount: counts.launchedCounts.get(row.id) ?? 0,
   };
 }
 
@@ -489,7 +503,13 @@ export function listSessions(db: Database, query: ListSessionsQuery = {}): Paged
     sliceIds,
   );
 
-  const counts: SummaryCounts = { childCounts, subagentChildCounts, subagentDescendantCounts };
+  const counts: SummaryCounts = {
+    childCounts,
+    subagentChildCounts,
+    subagentDescendantCounts,
+    launchers: collectLaunchers(db, sliceIds),
+    launchedCounts: collectLaunchedCounts(db, sliceIds),
+  };
   const items = rows.map((r) => toSummary(r, counts, modelsOwn, modelsDescendants));
   return { items, total, limit, offset };
 }
@@ -578,7 +598,16 @@ export function getSession(db: Database, id: string): ApiSessionDetail | null {
     allIds,
   );
 
-  const counts: SummaryCounts = { childCounts, subagentChildCounts, subagentDescendantCounts };
+  const linkedIds = row.parent_id === null ? allIds : [...allIds, row.parent_id];
+  const launchers = collectLaunchers(db, linkedIds);
+  const launchedCounts = collectLaunchedCounts(db, linkedIds);
+  const counts: SummaryCounts = {
+    childCounts,
+    subagentChildCounts,
+    subagentDescendantCounts,
+    launchers,
+    launchedCounts,
+  };
   const summary = toSummary(row, counts, modelsOwn, modelsDescendants);
 
   let parent: ApiSessionSummary | null = null;
@@ -591,6 +620,8 @@ export function getSession(db: Database, id: string): ApiSessionDetail | null {
         childCounts: collectChildCounts(db, parentIds),
         subagentChildCounts: collectSubagentChildCounts(db, parentIds),
         subagentDescendantCounts: collectSubagentDescendantCounts(db, 'id = ?', parentIds),
+        launchers,
+        launchedCounts,
       };
       const pModelsOwn = collectModelsOwn(db, parentIds);
       const pModelsDescendants = collectModelsDescendants(db, 'id = ?', parentIds);

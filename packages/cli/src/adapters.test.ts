@@ -44,6 +44,7 @@ test('registry preserves existing factories and appends Gentle Shell after Pi (D
     'opencode',
     'pi',
     'gentle-shell',
+    'codex',
   ]);
   expect(adapters.find((adapter) => adapter.id === 'pi')).toEqual(createPiAdapter());
   expect(adapters.find((adapter) => adapter.id === 'gentle-shell')).toEqual(
@@ -51,7 +52,7 @@ test('registry preserves existing factories and appends Gentle Shell after Pi (D
   );
 });
 
-test.each(['claude-code', 'opencode', 'pi', 'gentle-shell'])(
+test.each(['claude-code', 'opencode', 'pi', 'gentle-shell', 'codex'])(
   '%s stays reachable through discover with valid NDJSON and no stderr',
   async (id) => {
     const result = await discover(id, `fixtures/${id}/small/home`);

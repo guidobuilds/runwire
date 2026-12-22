@@ -90,6 +90,11 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 95 | Zero-token calls | A call with no prompt input and no output is a harness echo and counts nowhere. Lanes keep the ones a tool step attaches to. |
 | 96 | Lanes | Lane height follows zoom (30–96 px) and adds the cached/new bar and then text. Hover only reads; a click opens the call in a side panel. |
 | 97 | OpenCode reasoning | OpenCode stores reasoning apart from output. The adapter stores `output + reasoning` as `output` so D5 holds; mapping 1.3.0 re-imports existing sessions (D82). |
+| 98 | Orca session links (2026-12-22) | A session can be launched by at most one other session and can receive assignments and messages from many. Links live in `session_links`, apart from `parent_id`, across harnesses. Runwire says "no launcher detected", never "started by a person": Orca does not record that. |
+| 99 | Launched sessions in the list | They keep their own row, marked with the session that launched them, and also appear in that session's profile. |
+| 100 | Links and totals | Links add no tokens, cost or sessions to any total. To be revisited once detection is proven. |
+| 101 | Transcripts and Orca data | They may be read locally to identify sessions. Only identifiers, enums and timestamps are stored; the rest is dropped before it leaves the reader. |
+| 102 | OpenWork | `openwork-v1.db` is an optional third origin of the OpenCode adapter. Its absence is normal and silent; a broken file does not stop the other origins. |
 
 ## Proposed (not implemented)
 
