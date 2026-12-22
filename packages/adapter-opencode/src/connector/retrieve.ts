@@ -99,8 +99,9 @@ export async function* inventorySessions(
   ctx: AdapterContext,
   opts?: { includeLegacy?: boolean },
 ): AsyncIterable<SessionSummary> {
-  const origins: readonly DbOrigin[] =
-    opts?.includeLegacy === false ? ['current'] : OPENCODE_ORIGINS;
+  const origins = OPENCODE_ORIGINS.filter(
+    (origin) => opts?.includeLegacy !== false || origin !== 'legacy',
+  );
   for (const origin of origins) {
     const records = await readOrigin(ctx, origin);
     const sessionsById = new Map(records.sessions.map((s) => [s.id, s]));

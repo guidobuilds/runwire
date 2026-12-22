@@ -1,18 +1,37 @@
 import { join } from 'node:path';
 import type { AdapterContext, SqliteReader } from '@runwire/core';
 
-export type DbOrigin = 'current' | 'legacy';
+const ORIGIN_DBS = {
+  current: { file: 'opencode.db', optional: false },
+  legacy: { file: 'opencode-tui-v2.db', optional: false },
+  openwork: { file: 'openwork-v1.db', optional: true },
+} as const;
 
-export const OPENCODE_ORIGINS: readonly DbOrigin[] = ['current', 'legacy'];
+export type DbOrigin = keyof typeof ORIGIN_DBS;
+
+export const OPENCODE_ORIGINS = Object.keys(ORIGIN_DBS) as [DbOrigin, ...DbOrigin[]];
+
+const SOURCE_ID_PREFIX = new RegExp(`^opencode:(${OPENCODE_ORIGINS.join('|')}):`);
+
+export function isOptionalOrigin(origin: DbOrigin): boolean {
+  return ORIGIN_DBS[origin].optional;
+}
+
+export function sessionTableFor(
+  origin: DbOrigin,
+  tables: ReadonlySet<string>,
+): 'session_v2' | 'session' | undefined {
+  if (tables.has('session_v2')) return 'session_v2';
+  if (tables.has('session') && !isOptionalOrigin(origin)) return 'session';
+  return undefined;
+}
 
 export function opencodeDataDir(ctx: AdapterContext): string {
   return join(ctx.home, '.local', 'share', 'opencode');
 }
 
 export function opencodeDbPath(ctx: AdapterContext, origin: DbOrigin): string {
-  return origin === 'current'
-    ? join(opencodeDataDir(ctx), 'opencode.db')
-    : join(opencodeDataDir(ctx), 'opencode-tui-v2.db');
+  return join(opencodeDataDir(ctx), ORIGIN_DBS[origin].file);
 }
 
 export function sourceIdFor(origin: DbOrigin, id: string): string {
@@ -27,7 +46,13 @@ export type DbKind = 'current' | 'legacy' | 'not-opencode' | 'unreadable';
 
 export async function detectDbKind(ctx: AdapterContext, origin: DbOrigin): Promise<DbKind> {
   const path = opencodeDbPath(ctx, origin);
-  const stat = await ctx.fs.stat(path);
+  let stat: Awaited<ReturnType<AdapterContext['fs']['stat']>>;
+  try {
+    stat = await ctx.fs.stat(path);
+  } catch (err) {
+    if (!isOptionalOrigin(origin)) throw err;
+    return 'unreadable';
+  }
   if (!stat) return 'not-opencode';
   let reader: SqliteReader | undefined;
   try {
@@ -36,8 +61,9 @@ export async function detectDbKind(ctx: AdapterContext, origin: DbOrigin): Promi
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );
     const names = new Set(tables.map((t) => t.name));
-    if (names.has('session_v2')) return 'current';
-    if (names.has('session') && !names.has('session_v2')) return 'legacy';
+    const table = sessionTableFor(origin, names);
+    if (table === 'session_v2') return 'current';
+    if (table === 'session') return 'legacy';
     return 'not-opencode';
   } catch {
     return 'unreadable';
@@ -47,11 +73,10 @@ export async function detectDbKind(ctx: AdapterContext, origin: DbOrigin): Promi
 }
 
 export function parseOriginFromSourceId(sourceId: string): DbOrigin | undefined {
-  const m = /^opencode:(current|legacy):/.exec(sourceId);
-  return m ? (m[1] as DbOrigin) : undefined;
+  return SOURCE_ID_PREFIX.exec(sourceId)?.[1] as DbOrigin | undefined;
 }
 
 export function parseIdFromSourceId(sourceId: string): string | undefined {
-  const m = /^opencode:(?:current|legacy):(.*)$/.exec(sourceId);
-  return m ? m[1] : undefined;
+  const prefix = SOURCE_ID_PREFIX.exec(sourceId)?.[0];
+  return prefix === undefined ? undefined : sourceId.slice(prefix.length);
 }

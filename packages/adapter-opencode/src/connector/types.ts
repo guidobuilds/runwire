@@ -1,7 +1,7 @@
 import type { Diagnostic, Project, Session, Step } from '@runwire/core';
 import { DiagnosticSchema, ProjectSchema, SessionSchema, StepSchema } from '@runwire/core';
 import { z } from 'zod';
-import type { DbOrigin } from '../paths';
+import { type DbOrigin, OPENCODE_ORIGINS } from '../paths';
 
 export type { DbOrigin } from '../paths';
 
@@ -55,7 +55,7 @@ export const sessionSummarySchema = z
   .object({
     sourceId: z.string(),
     sourceLocator: z.string(),
-    dbOrigin: z.enum(['current', 'legacy']),
+    dbOrigin: z.enum(OPENCODE_ORIGINS),
     id: z.string(),
     projectKey: z.string(),
     title: z.string().optional(),
@@ -95,7 +95,7 @@ export const sessionDetailsSchema = z
     harnessId: z.literal('opencode'),
     sourceId: z.string(),
     sourceLocator: z.string(),
-    dbOrigin: z.enum(['current', 'legacy']),
+    dbOrigin: z.enum(OPENCODE_ORIGINS),
     project: ProjectSchema,
     session: SessionSchema,
     steps: z.array(StepSchema),

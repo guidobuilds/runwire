@@ -1,6 +1,10 @@
 - OpenCode adapter: reads the `opencode.db` / `opencode-tui-v2.db` stores read-only via
   `openSqliteReadonly`, and computes one `SessionBundle` per session. Imports
   `@runwire/core` only, never another adapter. Owns all harness knowledge (D68).
+- `openwork-v1.db` is a third, optional origin (`opencode:openwork:<id>`), written by OpenWork,
+  a separate app running on OpenCode. Most users lack it: when absent, emit no note, log or
+  diagnostic. When present but unreadable or without `session_v2`, log one generic line and keep
+  importing the other origins. Origins and their file names live in one table in `src/paths.ts`.
 
 # Checks
 
