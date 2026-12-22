@@ -28,6 +28,7 @@ profile.
   - `/profile/events` → events merged by true chronology across the whole scope
   - `/profile/models` → usage per model across the tree, with who used it
   - `/profile/lanes` → metadata-only call lanes for the complete tree
+  - `/profile/links` → sessions that launched, assigned work to or messaged this one
   - `/profile/context` → token, cost and time summary (own, subagents, tree), the
     path to the root, and one own-only row per descendant
 - `scope` (`tree` default | `own`) is validated strictly. `tree` covers the
@@ -283,6 +284,17 @@ agrees.
   tool output, tool/skill/MCP names, or session titles.
 
 ---
+
+## Links (`/profile/links`)
+
+Sessions related through an orchestrator such as Orca ([orca.md](orca.md)). Accepts only `limit` (1–500,
+default 50), applied to each group. Returns `launchedBy` (peer, time and, when known, the `stepSeq` of the
+launching call, or `null`) and four groups, each `{ total, items }`: `launched`, `assigned`, `assignedBy`
+and `messages` (with `sent` and `received`). Each item is one peer session, newest activity first. Only
+links with both sessions imported appear. Their usage is in no other figure of the profile (D100).
+
+The profile shows a "Launched by" line under the header and a "Related sessions" panel at the end, with
+ten rows per group until expanded. The sessions table marks launched sessions and launchers under the name.
 
 ## Route integration (`/sessions/{id}`)
 

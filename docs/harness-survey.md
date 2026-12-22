@@ -7,7 +7,7 @@ Structure-only inspection (keys, record types, counts) of the harness data avail
 | Harness | Store | Sessions seen | Usage granularity | Subagents | Status |
 |---|---|---|---|---|---|
 | Claude Code | JSONL per session under `~/.claude/projects/` | 731 files, 607 MB | per API call (dedupe by `requestId`) | separate files in `<session>/subagents/` | supported |
-| Codex | JSONL rollouts under `~/.codex/sessions/YYYY/MM/DD/` | 167 files, 160 MB | cumulative `token_count` events | separate rollouts with `parent_thread_id` | planned |
+| Codex | JSONL rollouts under `~/.codex/sessions/YYYY/MM/DD/` | 167 files, 160 MB | cumulative `token_count` events | separate rollouts with `parent_thread_id` | supported ([adapters/codex.md](adapters/codex.md)) |
 | Grok Build | per-session directory under `~/.grok/sessions/<url-encoded cwd>/<uuid>/` | 14 | per turn in `updates.jsonl` | `subagents/<id>/meta.json` | later |
 | OpenCode | SQLite `~/.local/share/opencode/{opencode.db, opencode-tui-v2.db}` (WAL) | 73 (59 current + 14 legacy) | per API call (from `session_message.data.tokens`) | `session_v2.parent_id` / `session.parent_id` | supported |
 | Pi | `~/.pi/agent/sessions/<encoded cwd>/<timestamp>_<uuidv7>.jsonl` (one append-only JSONL tree per session) | 1 file / 371 records on the inspected machine (2026-09-08) | per API call (one message per call; extra usage on compaction/branch_summary/toolResult) | extension-dispatched only; unlinkable (gentle-agents/) | supported |
@@ -41,7 +41,7 @@ See [adapters/claude-code.md](adapters/claude-code.md) for the full mapping. Key
 - Semantics: `cached_input_tokens ⊂ input_tokens`; `reasoning_output_tokens ⊂ output_tokens`. `token_count.info` is `null` in ~0.6 % of events — skip those.
 - Subagents: 87 rollouts with `thread_source: subagent` vs 39 `user` on the inspected machine. `agent_path` like `/root` suggests a hierarchy; `parent_thread_id` is the link.
 - Counts: 167 rollouts; `cli_version` spread 0.98 → 0.150 (most 0.145–0.147).
-- Per-step signals: `function_call.name` and `function_call_output` (error markers) — to verify when the Codex adapter is built, for `toolCategory` and `toolResult.error`.
+- Per-step signals: `function_call.name` and `function_call_output` (error markers) — mapped in [adapters/codex.md](adapters/codex.md).
 
 ## Grok Build
 

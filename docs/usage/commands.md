@@ -12,7 +12,7 @@ Runs adapters and stores their sessions. Reads harness data; writes only to the 
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--adapter <id>` | all registered adapters | Restrict to one adapter. Valid ids: `claude-code`, `opencode`, `pi`, `gentle-shell`. Unknown ids fail with exit `1`. |
+| `--adapter <id>` | all registered adapters | Restrict to one adapter. Valid ids: `claude-code`, `opencode`, `pi`, `gentle-shell`, `codex`. Unknown ids fail with exit `1`. |
 | `--home <dir>` | real OS home | Where adapters look for harness data. |
 | `--db <path>` | `~/.runwire/runwire.db` | Database location. `--db :memory:` imports into RAM. |
 | `--no-titles` | off | Do not store harness-generated session titles. |
@@ -27,7 +27,7 @@ Behavior:
 
 Output:
 
-- **stderr** — one report line per adapter: `discovered / imported / skipped / removed / failed` counts plus duration. This is the `ImportReport`; it is the only human-facing summary.
+- **stderr** — one report line per adapter: `discovered / imported / skipped / removed / failed` counts plus duration. This is the `ImportReport`; it is the only human-facing summary. If Orca is installed, more lines count its links by kind, status and reason ([orca.md](../orca.md)); unresolved links do not change the exit code.
 - **exit `1`** — any adapter errored, or any session bundle failed validation. **exit `0`** otherwise. **exit `2`** — bad command-line usage (unknown flag, positional argument). Partial results stay persisted: failed bundles are reported, not silently dropped.
 
 ## `runwire discover`

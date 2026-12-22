@@ -40,22 +40,34 @@ A canary test (fixtures whose every content field is a unique sentinel) verifies
 
 ## Harness coverage
 
-All four harnesses below can be imported today. Unavailable signals stay NULL, not inferred.
+All five harnesses below can be imported today. Unavailable signals stay NULL, not inferred.
 
-| Signal | Claude Code | OpenCode | Pi | Gentle Shell |
-|---|---|---|---|---|
-| Per-call tokens (incl. cache write, reasoning) | yes | yes | yes | yes |
-| Timing (first/last, duration) | yes | yes | yes | yes |
-| Model / mode / effort tracking | model, mode, effort | model only | model, effort | model, effort |
-| Turns, tool calls, compactions | yes | yes | yes | yes |
-| Subagents (linked, with depth) | yes | yes | not linked | via task ledger |
-| Forks | via subagent linkage | explicit (`fork_session_id`) | `parentSession` | `parentSession` |
-| Harness-reported cost | newer CLI versions | yes | yes | yes |
-| Git branch / commit | branch | not stored | not stored | not stored |
-| Human vs machine initiator | yes (`entrypoint` + dispatch marker) | not stored | not stored | children only |
-| Tool error flags, tool durations | yes | yes | yes | yes (direct duration, timestamp fallback) |
-| Titles (privacy-controlled) | yes (`ai-title`) | yes | not stored | not stored |
-| CLI version | yes | yes | not stored | not stored (header 3 is format version) |
+| Signal | Claude Code | OpenCode | Pi | Gentle Shell | Codex |
+|---|---|---|---|---|---|
+| Per-call tokens (incl. cache write, reasoning) | yes | yes | yes | yes | yes, except cache write |
+| Timing (first/last, duration) | yes | yes | yes | yes | yes |
+| Model / mode / effort tracking | model, mode, effort | model only | model, effort | model, effort | model, mode, effort |
+| Turns, tool calls, compactions | yes | yes | yes | yes | yes |
+| Subagents (linked, with depth) | yes | yes | not linked | via task ledger | yes |
+| Forks | via subagent linkage | explicit (`fork_session_id`) | `parentSession` | `parentSession` | explicit (`forked_from_id`) |
+| Harness-reported cost | newer CLI versions | yes | yes | yes | not stored |
+| Git branch / commit | branch | not stored | not stored | not stored | branch, commit |
+| Human vs machine initiator | yes (`entrypoint` + dispatch marker) | not stored | not stored | children only | yes (originator and source) |
+| Tool error flags, tool durations | yes | yes | yes | yes (direct duration, timestamp fallback) | yes, when marked |
+| Titles (privacy-controlled) | yes (`ai-title`) | yes | not stored | not stored | not stored (author unknown) |
+| CLI version | yes | yes | not stored | not stored (header 3 is format version) | yes |
+
+### Sessions linked by Orca
+
+If Orca is installed, Runwire also records which session launched, gave work to or wrote to another, in
+any harness. It reads identifiers, message types and times from Orca's databases, and finds dispatch ids
+in Claude Code and Codex transcripts. Message subjects and bodies, task titles, prompts and commands are
+never stored. Links add nothing to any total. See [orca.md](../orca.md).
+
+### OpenWork
+
+OpenWork runs on top of OpenCode. If its database is present, its sessions are imported under OpenCode;
+if not, nothing changes.
 
 ### Gentle Shell: scope and privacy
 

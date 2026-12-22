@@ -36,7 +36,7 @@ Runwire answers those questions from data the harness already leaves on disk.
 |---|---|
 | Importing historical sessions from supported harnesses | Running agents, capturing live sessions or orchestration |
 | Token, time, tool, compaction and model analytics | Creating, running or grading evals |
-| Subagent lineage and per-tree rollups | Transcript browsing, prompt search, code inspection |
+| Subagent lineage, per-tree rollups and links between sessions made by Orca | Transcript browsing, prompt search, code inspection |
 | A local HTTP API and a web explorer | Cloud sync, accounts, team analytics, telemetry |
 | Read-only discovery for inspection and export | Editing or deleting harness data |
 
@@ -45,7 +45,8 @@ Runwire answers those questions from data the harness already leaves on disk.
 | Layer | State |
 |---|---|
 | `packages/core` | Contract types, SQLite store, import orchestrator, contract test kit |
-| `packages/adapter-*` | Claude Code, OpenCode, Pi and Gentle Shell adapters |
+| `packages/adapter-*` | Claude Code, OpenCode, Pi, Gentle Shell and Codex adapters |
+| `packages/orchestrator-orca` | Links between sessions launched, assigned or messaged through Orca |
 | `packages/cli` | `runwire import`, `runwire discover`, `runwire serve`; the adapter registry |
 | `packages/server` | Local HTTP API over SQLite |
 | `packages/web` | Web explorer (beta) |

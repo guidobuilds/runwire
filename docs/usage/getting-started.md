@@ -8,8 +8,8 @@ A tutorial: install Runwire, import your agent sessions once, and look at what l
 
 - [Bun](https://bun.sh) 1.3 or newer.
 - At least one supported harness with sessions on disk: **Claude Code** (`~/.claude/projects/`),
-  **OpenCode** (`~/.local/share/opencode/`), **Pi** (`~/.pi/agent/sessions/`) or **Gentle Shell**
-  (`~/.gentle-shell/agent/` plus `gentle-agents/sessions/`). No other setup is needed — Runwire
+  **OpenCode** (`~/.local/share/opencode/`), **Pi** (`~/.pi/agent/sessions/`), **Codex**
+  (`~/.codex/sessions/`) or **Gentle Shell** (`~/.gentle-shell/agent/` plus `gentle-agents/sessions/`). No other setup is needed — Runwire
   reads what the harness already wrote.
 
 ## Install
