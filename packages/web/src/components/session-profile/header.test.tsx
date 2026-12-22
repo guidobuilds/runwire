@@ -51,6 +51,8 @@ const baseSummary: ApiSessionSummary = {
   descendantCount: 0,
   subagentChildCount: 0,
   subagentDescendantCount: 0,
+  launchedBy: null,
+  launchedCount: 0,
 };
 
 function detail(overrides: Partial<ApiSessionDetail> = {}): ApiSessionDetail {

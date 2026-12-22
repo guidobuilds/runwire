@@ -19,6 +19,14 @@
         "zod": "4.6.7",
       },
     },
+    "packages/adapter-codex": {
+      "name": "@runwire/adapter-codex",
+      "version": "0.0.0",
+      "dependencies": {
+        "@runwire/core": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "packages/adapter-opencode": {
       "name": "@runwire/adapter-opencode",
       "version": "0.0.0",
@@ -40,9 +48,11 @@
       "version": "0.0.0",
       "dependencies": {
         "@runwire/adapter-claude-code": "workspace:*",
+        "@runwire/adapter-codex": "workspace:*",
         "@runwire/adapter-opencode": "workspace:*",
         "@runwire/adapter-pi": "workspace:*",
         "@runwire/core": "workspace:*",
+        "@runwire/orchestrator-orca": "workspace:*",
         "@runwire/server": "workspace:*",
       },
     },
@@ -51,6 +61,13 @@
       "version": "0.0.0",
       "dependencies": {
         "zod": "4.6.7",
+      },
+    },
+    "packages/orchestrator-orca": {
+      "name": "@runwire/orchestrator-orca",
+      "version": "0.0.0",
+      "dependencies": {
+        "@runwire/core": "workspace:*",
       },
     },
     "packages/server": {
@@ -332,6 +349,8 @@
 
     "@runwire/adapter-claude-code": ["@runwire/adapter-claude-code@workspace:packages/adapter-claude-code"],
 
+    "@runwire/adapter-codex": ["@runwire/adapter-codex@workspace:packages/adapter-codex"],
+
     "@runwire/adapter-opencode": ["@runwire/adapter-opencode@workspace:packages/adapter-opencode"],
 
     "@runwire/adapter-pi": ["@runwire/adapter-pi@workspace:packages/adapter-pi"],
@@ -339,6 +358,8 @@
     "@runwire/cli": ["@runwire/cli@workspace:packages/cli"],
 
     "@runwire/core": ["@runwire/core@workspace:packages/core"],
+
+    "@runwire/orchestrator-orca": ["@runwire/orchestrator-orca@workspace:packages/orchestrator-orca"],
 
     "@runwire/server": ["@runwire/server@workspace:packages/server"],
 

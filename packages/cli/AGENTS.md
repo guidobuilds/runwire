@@ -1,6 +1,7 @@
 - Composition root (D76): the only package that knows which adapters exist. Imports
-  `@runwire/core`, `@runwire/adapter-*` and `@runwire/server`.
+  `@runwire/core`, `@runwire/adapter-*`, `@runwire/orchestrator-*` and `@runwire/server`.
 - `src/adapters.ts` is the adapter registry — register a new harness there.
+- `src/link-sources.ts` is the registry of orchestrators that link sessions (Orca).
 
 # Checks
 

@@ -1,0 +1,119 @@
+{
+  "sessions": [
+    {
+      "id": "claude-code:11111111-2222-4333-8444-555555555555",
+      "harnessId": "claude-code",
+      "projectKey": "/home/u/proj",
+      "depth": 0,
+      "cwd": "/home/u/proj",
+      "startedAt": "2026-01-01T00:00:01.000Z",
+      "endedAt": "2026-01-01T00:00:18.000Z",
+      "durationMs": 17000,
+      "modelPrimary": "claude-opus-4-1",
+      "modelChanges": 0,
+      "uncachedInput": 8,
+      "output": 8,
+      "apiCalls": 8,
+      "toolCalls": 8,
+      "harnessVersionFirst": "2.1.251",
+      "harnessVersionLast": "2.1.251",
+      "sourceSize": 7366,
+      "sourcePath": ".claude/projects/proj/11111111-2222-4333-8444-555555555555.jsonl"
+    },
+    {
+      "id": "claude-code:11111111-2222-4333-8444-555555555555/a1",
+      "harnessId": "claude-code",
+      "projectKey": "/home/u/proj",
+      "parentId": "claude-code:11111111-2222-4333-8444-555555555555",
+      "relation": "subagent",
+      "depth": 1,
+      "agentType": "general-purpose",
+      "spawnCallId": "toolu_agent",
+      "cwd": "/home/u/proj",
+      "startedAt": "2026-01-01T00:00:20.000Z",
+      "endedAt": "2026-01-01T00:00:21.000Z",
+      "durationMs": 1000,
+      "modelPrimary": "claude-opus-4-1",
+      "modelChanges": 0,
+      "uncachedInput": 1,
+      "output": 1,
+      "apiCalls": 1,
+      "toolCalls": 1,
+      "harnessVersionFirst": "2.1.251",
+      "harnessVersionLast": "2.1.251",
+      "sourceSize": 920,
+      "sourcePath": ".claude/projects/proj/11111111-2222-4333-8444-555555555555/subagents/agent-a1.jsonl"
+    }
+  ],
+  "stepCounts": {
+    "claude-code:11111111-2222-4333-8444-555555555555": {
+      "call": 8,
+      "tool": 8
+    },
+    "claude-code:11111111-2222-4333-8444-555555555555/a1": {
+      "call": 1,
+      "tool": 1
+    }
+  },
+  "toolCounts": {
+    "claude-code:11111111-2222-4333-8444-555555555555": {
+      "exec": 7,
+      "agent": 1
+    },
+    "claude-code:11111111-2222-4333-8444-555555555555/a1": {
+      "exec": 1
+    }
+  },
+  "diagnostics": {
+    "claude-code:11111111-2222-4333-8444-555555555555": [],
+    "claude-code:11111111-2222-4333-8444-555555555555/a1": []
+  },
+  "dispatchReceipts": {
+    "claude-code:11111111-2222-4333-8444-555555555555": [
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000001",
+        "callId": "toolu_multi",
+        "calledAt": "2026-01-01T00:00:01.000Z",
+        "returnedAt": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000002",
+        "callId": "toolu_multi",
+        "calledAt": "2026-01-01T00:00:01.000Z",
+        "returnedAt": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000004",
+        "callId": "toolu_multi",
+        "calledAt": "2026-01-01T00:00:01.000Z",
+        "returnedAt": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000003",
+        "callId": "toolu_multi",
+        "calledAt": "2026-01-01T00:00:01.000Z",
+        "returnedAt": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000005",
+        "callId": "toolu_array",
+        "calledAt": "2026-01-01T00:00:04.000Z",
+        "returnedAt": "2026-01-01T00:00:06.000Z"
+      }
+    ],
+    "claude-code:11111111-2222-4333-8444-555555555555/a1": [
+      {
+        "source": "orca",
+        "dispatchId": "ctx_000000000006",
+        "callId": "toolu_sub",
+        "calledAt": "2026-01-01T00:00:20.000Z",
+        "returnedAt": "2026-01-01T00:00:21.000Z"
+      }
+    ]
+  }
+}

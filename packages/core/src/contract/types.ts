@@ -118,11 +118,20 @@ export type Diagnostic = {
   count?: number;
 };
 
+export type DispatchReceipt = {
+  source: 'orca';
+  dispatchId: string;
+  callId?: string;
+  calledAt?: string;
+  returnedAt?: string;
+};
+
 export type SessionBundle = {
   project: Project;
   session: Session;
   steps: Step[];
   diagnostics: Diagnostic[];
+  dispatchReceipts?: DispatchReceipt[];
 };
 
 export const TOKEN_FIELDS = [

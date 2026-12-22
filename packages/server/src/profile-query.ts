@@ -68,6 +68,7 @@ export type ParsedProfileQuery =
   | { view: 'merged'; query: MergedEventsQuery }
   | { view: 'lanes'; query: { scope: Scope } }
   | { view: 'models' }
+  | { view: 'links'; query: { limit: number } }
   | { view: 'context' };
 
 export type ProfileQueryParseResult =
@@ -93,6 +94,7 @@ const VIEW_KEYS = {
   lanes: new Set(['scope']),
   models: new Set<string>(),
   context: new Set<string>(),
+  links: new Set(['limit']),
 } as const;
 
 function integer(value: string, min: number, max: number): number | null {
@@ -130,6 +132,12 @@ export function parseProfileQuery(
 
   if (viewRaw === 'models') return { ok: true, value: { view: 'models' } };
   if (viewRaw === 'context') return { ok: true, value: { view: 'context' } };
+
+  if (viewRaw === 'links') {
+    const limit = integer(params.get('limit') ?? '50', 1, 500);
+    if (limit === null) return invalid('limit');
+    return { ok: true, value: { view: 'links', query: { limit } } };
+  }
 
   const scopeRaw = params.get('scope') ?? 'tree';
   if (!SCOPES.has(scopeRaw as Scope)) return invalid('scope');

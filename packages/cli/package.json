@@ -10,7 +10,9 @@
     "@runwire/adapter-claude-code": "workspace:*",
     "@runwire/adapter-opencode": "workspace:*",
     "@runwire/adapter-pi": "workspace:*",
-    "@runwire/server": "workspace:*"
+    "@runwire/server": "workspace:*",
+    "@runwire/adapter-codex": "workspace:*",
+    "@runwire/orchestrator-orca": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

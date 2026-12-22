@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Diagnostic, Project, Session, SessionBundle, Step } from './types';
+import type { Diagnostic, DispatchReceipt, Project, Session, SessionBundle, Step } from './types';
 
 const nonNegInt = () => z.number().int().nonnegative();
 const nonNegNumber = () => z.number().nonnegative();
@@ -140,12 +140,23 @@ export const DiagnosticSchema = z
   })
   .strict() satisfies z.ZodType<Diagnostic>;
 
+export const DispatchReceiptSchema = z
+  .object({
+    source: z.literal('orca'),
+    dispatchId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    callId: z.string().max(200).optional(),
+    calledAt: z.iso.datetime().optional(),
+    returnedAt: z.iso.datetime().optional(),
+  })
+  .strict() satisfies z.ZodType<DispatchReceipt>;
+
 export const SessionBundleSchema = z
   .object({
     project: ProjectSchema,
     session: SessionSchema,
     steps: z.array(StepSchema),
     diagnostics: z.array(DiagnosticSchema),
+    dispatchReceipts: z.array(DispatchReceiptSchema).optional(),
   })
   .strict() satisfies z.ZodType<SessionBundle>;
 

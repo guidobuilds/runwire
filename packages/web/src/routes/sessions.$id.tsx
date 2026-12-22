@@ -5,9 +5,11 @@ import { useMemo, useRef, useState } from 'react';
 import { AgentLanes, type FocusedCall } from '@/components/agent-lanes/agent-lanes';
 import { DetailTabs } from '@/components/session-profile/detail-tabs';
 import { Header, HeaderSkeleton } from '@/components/session-profile/header';
+import { LauncherLine } from '@/components/session-profile/launcher-line';
 import { LineageStrip } from '@/components/session-profile/lineage-strip';
 import { ModelsTable } from '@/components/session-profile/models-table';
 import { Panel } from '@/components/session-profile/panel';
+import { RelatedSessions } from '@/components/session-profile/related-sessions';
 import { SignalsStrip } from '@/components/session-profile/signals-strip';
 import { Summary } from '@/components/session-profile/summary';
 import { useLaneModel } from '@/components/session-profile/use-lane-model';
@@ -178,7 +180,9 @@ function SessionProfileRoute() {
         }}
       />
       <Header refresh={refresh} session={session.data} />
+      <LauncherLine key={`launcher:${id}`} refresh={refresh} session={session.data} />
       <ProfilePanels id={id} key={id} refresh={refresh} />
+      <RelatedSessions key={`related:${id}`} refresh={refresh} sessionId={id} />
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import type { Database } from 'bun:sqlite';
 import type { AdapterContext } from '../adapter/types';
 import type { HarnessAdapter } from '../contract/adapter';
+import type { LinkSource } from '../contract/links';
 import { validateBundle } from '../contract/schema';
 import { linkSessions } from '../store/link';
+import type { LinkCoverageRow } from '../store/link-types';
 import {
   effectiveSourceId,
   invalidateImportedVersion,
@@ -15,6 +17,7 @@ import {
   upsertHarness,
 } from '../store/persist';
 import { recomputeRollups } from '../store/rollups';
+import { readLinkCoverage, recordSessionLinks, resolveSessionLinks } from '../store/session-links';
 
 export type AdapterReport = {
   discovered: number;
@@ -26,8 +29,18 @@ export type AdapterReport = {
   notes?: string[];
 };
 
+export type LinkSourceReport = {
+  installed: boolean;
+  read: number;
+  failed: number;
+  diagnostics: { code: string; count: number }[];
+  error?: string;
+};
+
 export type ImportReport = {
   perAdapter: Record<string, AdapterReport>;
+  perLinkSource?: Record<string, LinkSourceReport>;
+  links?: LinkCoverageRow[];
   durationMs: number;
 };
 
@@ -46,11 +59,38 @@ function errorLabel(e: unknown): string {
   return `${name}${suffix}`.slice(0, MAX_ERROR_LENGTH);
 }
 
+async function importLinkSource(
+  db: Database,
+  ctx: AdapterContext,
+  source: LinkSource,
+): Promise<LinkSourceReport> {
+  const report: LinkSourceReport = { installed: false, read: 0, failed: 0, diagnostics: [] };
+  try {
+    const probe = await source.probe(ctx);
+    report.installed = probe.installed;
+    if (!probe.installed) return report;
+    const result = await source.read(ctx);
+    report.read = result.links.length;
+    const counts = new Map<string, number>();
+    for (const d of result.diagnostics) {
+      counts.set(d.code, (counts.get(d.code) ?? 0) + (d.count ?? 1));
+    }
+    report.diagnostics = [...counts].map(([code, count]) => ({ code, count }));
+    report.failed = recordSessionLinks(db, source.id, result.links).skipped;
+  } catch (e) {
+    const label = errorLabel(e);
+    report.error = `${source.id}: ${label}`.slice(0, MAX_ERROR_LENGTH);
+    ctx.log.error(`importAll: link source "${source.id}" failed (${label})`);
+  }
+  return report;
+}
+
 export async function importAll(opts: {
   adapters: HarnessAdapter[];
   db: Database;
   ctx: AdapterContext;
   force?: boolean;
+  linkSources?: LinkSource[];
 }): Promise<ImportReport> {
   const start = Date.now();
   const perAdapter: Record<string, AdapterReport> = {};
@@ -110,8 +150,16 @@ export async function importAll(opts: {
     perAdapter[adapter.id] = report;
   }
 
+  const perLinkSource: Record<string, LinkSourceReport> = {};
+  for (const source of opts.linkSources ?? []) {
+    perLinkSource[source.id] = await importLinkSource(opts.db, opts.ctx, source);
+  }
+
   linkSessions(opts.db);
+  resolveSessionLinks(opts.db);
   recomputeRollups(opts.db);
 
-  return { perAdapter, durationMs: Date.now() - start };
+  const linkReport =
+    opts.linkSources === undefined ? {} : { perLinkSource, links: readLinkCoverage(opts.db) };
+  return { perAdapter, ...linkReport, durationMs: Date.now() - start };
 }

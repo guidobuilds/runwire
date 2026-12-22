@@ -16,6 +16,7 @@ import type {
 import { HttpResponse, http } from 'msw';
 import type {
   SessionProfileContext,
+  SessionProfileLinks,
   SessionProfileMergedEvents,
   SessionProfileModels,
   SessionProfileSignals,
@@ -458,7 +459,17 @@ function isEventSortField(value: string | null): value is EventSortField {
   );
 }
 
+export const mockProfileLinksEmpty: SessionProfileLinks = {
+  view: 'links',
+  launchedBy: null,
+  launched: { total: 0, items: [] },
+  assignedBy: { total: 0, items: [] },
+  assigned: { total: 0, items: [] },
+  messages: { total: 0, items: [] },
+};
+
 export const sessionProfileHandlers = [
+  http.get('/api/sessions/:id/profile/links', () => HttpResponse.json(mockProfileLinksEmpty)),
   http.get('/api/sessions/:id/profile/spawns', ({ request }) => {
     try {
       const scope: Scope =

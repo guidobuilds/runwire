@@ -20,6 +20,15 @@ module.exports = {
       to: { path: '^packages/(?!core)', pathNot: '^packages/$1/' },
     },
     {
+      name: 'orchestrator-imports-core-only',
+      comment:
+        'An orchestrator package reads session links from a tool such as Orca. It may only import ' +
+        '@runwire/core and its own files.',
+      severity: 'error',
+      from: { path: '^packages/(orchestrator-[^/]+)/' },
+      to: { path: '^packages/(?!core)', pathNot: '^packages/$1/' },
+    },
+    {
       name: 'cli-imports-core-and-adapters',
       comment:
         'packages/cli is the composition root (D76): it may import @runwire/core, any ' +
@@ -31,7 +40,7 @@ module.exports = {
         'own self-exemption.',
       severity: 'error',
       from: { path: '^packages/cli/' },
-      to: { path: '^packages/(?!core|adapter-|server|cli)' },
+      to: { path: '^packages/(?!core|adapter-|orchestrator-|server|cli)' },
     },
     {
       name: 'server-imports-core-only',

@@ -21,11 +21,24 @@ export function resolveUserPath(p: string): string {
   return resolve(p);
 }
 
+const LOCATION_OVERRIDES = new Set([
+  'ORCA_USER_DATA_PATH',
+  'CODEX_HOME',
+  'XDG_CONFIG_HOME',
+  'APPDATA',
+]);
+
+function withoutLocationOverrides(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !LOCATION_OVERRIDES.has(key)));
+}
+
 export function createContext(opts: { home?: string; titles: boolean }): AdapterContext {
   return {
     home: resolveUserPath(opts.home ?? homedir()),
     platform: process.platform,
-    env: process.env as Record<string, string | undefined>,
+    env: opts.home === undefined ? { ...process.env } : withoutLocationOverrides(process.env),
     fs: createBunFs(),
     privacy: { titles: opts.titles },
     log: createStderrLogger(),

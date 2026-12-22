@@ -1,6 +1,12 @@
 import type { Database } from 'bun:sqlite';
 import { homedir } from 'node:os';
-import type { AdapterContext, HarnessAdapter, ImportReport, ModelOverride } from '@runwire/core';
+import type {
+  AdapterContext,
+  HarnessAdapter,
+  ImportReport,
+  LinkSource,
+  ModelOverride,
+} from '@runwire/core';
 import { importAll, modelsOverridesPath, openStore, readModelOverrides } from '@runwire/core';
 import { createServer, DEFAULT_HOST, DEFAULT_PORT } from '@runwire/server';
 import { adapters as defaultAdapters } from '../adapters';
@@ -50,6 +56,7 @@ export type ServeDeps = {
   createServer?: (opts: ServeServerOptions) => MinimalServer;
   createContext?: (opts: { home?: string; titles: boolean }) => AdapterContext;
   adapters?: HarnessAdapter[];
+  linkSources?: LinkSource[];
 };
 
 export async function runServe(opts: ServeOptions, deps: ServeDeps = {}): Promise<number> {
@@ -75,7 +82,13 @@ export async function runServe(opts: ServeOptions, deps: ServeDeps = {}): Promis
     host,
     port,
     allowNonLocal: expose,
-    scan: () => importAll({ adapters: deps.adapters ?? defaultAdapters, db, ctx }),
+    scan: () =>
+      importAll({
+        adapters: deps.adapters ?? defaultAdapters,
+        linkSources: deps.linkSources,
+        db,
+        ctx,
+      }),
     modelOverrides: () => readModelOverrides(overridesPath),
   });
   await output.err(`runwire serve listening on http://${formatHost(host)}:${server.port}`);

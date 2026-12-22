@@ -52,6 +52,8 @@ const sessionA: ApiSessionSummary = {
   descendantCount: 0,
   subagentChildCount: 7,
   subagentDescendantCount: 12,
+  launchedBy: null,
+  launchedCount: 0,
 };
 
 const sessionB: ApiSessionSummary = { ...sessionA, id: 'b', name: 'Session B', title: 'Session B' };
@@ -491,5 +493,39 @@ describe('DataTable footer and loading', () => {
     expect(screen.getByText('Session A')).toBeInTheDocument();
     expect(screen.getByText('Session B')).toBeInTheDocument();
     expect(screen.queryByText(/No results/)).not.toBeInTheDocument();
+  });
+});
+
+describe('DataTable session link marks', () => {
+  const launcher = {
+    id: 'lead',
+    name: 'Lead session',
+    harness: { id: 'pi', displayName: 'Pi' },
+    source: 'orca',
+  };
+
+  it('marks a launched session, keeping its row and linking to the launcher', () => {
+    renderTable({ data: [{ ...sessionA, launchedBy: launcher }, sessionB] });
+
+    expect(screen.getByRole('link', { name: 'Session A' })).toBeInTheDocument();
+    expect(screen.getByText('Launched by')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lead session' })).toHaveAttribute(
+      'href',
+      '/sessions/lead',
+    );
+    expect(screen.queryByText(/Launched \d/)).not.toBeInTheDocument();
+  });
+
+  it('counts launched sessions, singular for one', () => {
+    renderTable({
+      data: [
+        { ...sessionA, launchedCount: 1 },
+        { ...sessionB, launchedCount: 3 },
+      ],
+    });
+
+    expect(screen.getByText('Launched 1 session')).toBeInTheDocument();
+    expect(screen.getByText('Launched 3 sessions')).toBeInTheDocument();
+    expect(screen.queryByText('Launched by')).not.toBeInTheDocument();
   });
 });

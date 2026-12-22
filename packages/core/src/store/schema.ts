@@ -134,6 +134,44 @@ CREATE TABLE IF NOT EXISTS rollups (
   descendants INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS dispatch_receipts (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  dispatch_id TEXT NOT NULL,
+  call_id TEXT,
+  called_at TEXT,
+  returned_at TEXT,
+  PRIMARY KEY (session_id, source, dispatch_id)
+);
+
+CREATE TABLE IF NOT EXISTS session_links (
+  id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  recorded_kind TEXT NOT NULL,
+  at TEXT NOT NULL,
+  dispatch_id TEXT,
+  message_type TEXT,
+  from_native_id TEXT,
+  from_may_have_changed INTEGER NOT NULL DEFAULT 0,
+  from_same_as_link TEXT,
+  from_same_as_side TEXT,
+  from_missing_reason TEXT,
+  to_native_id TEXT,
+  to_may_have_changed INTEGER NOT NULL DEFAULT 0,
+  to_same_as_link TEXT,
+  to_same_as_side TEXT,
+  to_missing_reason TEXT,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  from_session_id TEXT,
+  to_session_id TEXT,
+  from_step_seq INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_dispatch_receipts_dispatch ON dispatch_receipts(source, dispatch_id);
+CREATE INDEX IF NOT EXISTS idx_session_links_from ON session_links(from_session_id, kind);
+CREATE INDEX IF NOT EXISTS idx_session_links_to ON session_links(to_session_id, kind);
 CREATE INDEX IF NOT EXISTS idx_diagnostics_session_id ON diagnostics(session_id);
 CREATE INDEX IF NOT EXISTS idx_session_tool_counts_session_id ON session_tool_counts(session_id);
 `;

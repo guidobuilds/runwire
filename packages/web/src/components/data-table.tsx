@@ -156,6 +156,36 @@ function formatCurrency(value: number | null): string {
   }).format(value);
 }
 
+function SessionLinkMarks({ session }: { session: ApiSessionSummary }) {
+  const { launchedBy, launchedCount } = session;
+  if (!launchedBy && launchedCount === 0) return null;
+  return (
+    <div className="flex max-w-80 items-center gap-1.5 text-muted-foreground text-xs">
+      {launchedBy ? (
+        <>
+          <span className="shrink-0">Launched by</span>
+          <HarnessIdentity className="size-4" harness={launchedBy.harness} />
+          <Link
+            className="min-w-0 truncate underline-offset-4 hover:text-foreground hover:underline"
+            params={{ id: launchedBy.id }}
+            search={{}}
+            title={launchedBy.name}
+            to="/sessions/$id"
+          >
+            {launchedBy.name}
+          </Link>
+        </>
+      ) : null}
+      {launchedBy && launchedCount > 0 ? <span aria-hidden="true">·</span> : null}
+      {launchedCount > 0 ? (
+        <span className="shrink-0">
+          Launched {launchedCount} {launchedCount === 1 ? 'session' : 'sessions'}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function SortableHeader({
   label,
   align = 'left',
@@ -266,13 +296,16 @@ export function DataTable({
             />
           ),
           cell: ({ row }) => (
-            <Link
-              to="/sessions/$id"
-              params={{ id: row.original.id }}
-              className="text-foreground underline-offset-4 hover:underline"
-            >
-              {row.original.name}
-            </Link>
+            <div className="flex flex-col items-start gap-0.5">
+              <Link
+                to="/sessions/$id"
+                params={{ id: row.original.id }}
+                className="text-foreground underline-offset-4 hover:underline"
+              >
+                {row.original.name}
+              </Link>
+              <SessionLinkMarks session={row.original} />
+            </div>
           ),
           enableHiding: false,
         }),
