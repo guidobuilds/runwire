@@ -1,0 +1,10 @@
+#!/bin/sh
+
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+if ! bun run lint || ! bun run typecheck; then
+  echo 'pre-push: fix the errors above, or skip once with: git push --no-verify' >&2
+  exit 1
+fi

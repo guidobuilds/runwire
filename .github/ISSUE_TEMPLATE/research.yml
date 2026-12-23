@@ -1,0 +1,88 @@
+name: Research
+description: Investigate a question that informs a product or technical decision.
+title: "[Research]: "
+labels: ["research", "status: idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for investigation, such as surveying a new harness.
+
+        Runwire is beta. New issues start at `status: idea`; leave the Specification section empty if
+        you do not know the answers. A maintainer completes it with you before moving the issue to
+        `status: specified`, and no work starts before that.
+
+        Do **not** paste prompts, responses, code, tool output or other session content. Redact paths
+        and identifiers before sharing logs.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to answer
+      description: The specific question this research must answer.
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Decision it informs
+      description: What is blocked until this is answered?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Runwire does this concern?
+      options:
+        - Import / discovery
+        - Adapter (new harness)
+        - Adapter (existing harness)
+        - Database / schema
+        - CLI
+        - API
+        - Web UI
+        - Installer / releases
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and constraints
+      description: Background, prior attempts and links.
+  - type: input
+    id: timebox
+    attributes:
+      label: Timebox
+      description: How much effort should this take?
+      placeholder: A few hours, a day, a week
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification
+
+        Optional at creation. Complete it before the issue moves to `status: specified`.
+  - type: textarea
+    id: specification-method
+    attributes:
+      label: Method
+      description: Experiments, prototypes, comparisons or reading.
+  - type: textarea
+    id: specification-deliverable
+    attributes:
+      label: Deliverable and location
+      description: What is produced (survey, decision, prototype, issues) and where it lives.
+  - type: textarea
+    id: specification-unknowns
+    attributes:
+      label: Unknowns
+      description: Assumptions, and what happens if the answer is inconclusive.
+  - type: checkboxes
+    id: before-submitting
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I can open a pull request for this.

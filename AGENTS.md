@@ -4,7 +4,7 @@
 
 # Setup
 
-- Bun 1.3+: `bun install`.
+- Bun 1.4.5 (`packageManager` in `package.json`; CI reads the same field): `bun install`.
 - Docs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (contract, schema, import flow),
   [docs/DECISIONS.md](docs/DECISIONS.md) (`D<n>`), [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -13,14 +13,18 @@
 Run after every task, in CI order:
 
 ```sh
-bun run lint       # Biome + dependency-cruiser import boundaries
-bun run typecheck  # tsc --noEmit per package
+bun run audit      # no unlisted high or critical advisory
+bun run lint       # Biome, import boundaries, and hygiene, comment and docs checks
+bun run typecheck  # tsc --noEmit per package and scripts/
 bun run test       # bun test per package, vitest in web
 ```
 
 Never run bare `bun test` at the repo root: `bunfig.toml` excludes `packages/web/**`,
 so it silently skips the web suite. One package: `cd packages/<pkg> && bun test`
 (web: `bun run test`).
+
+When you touch `scripts/`, `runwire serve` or the web build, also run `bun run build && bun run smoke`
+([docs/releasing.md](docs/releasing.md)).
 
 # Import boundaries
 

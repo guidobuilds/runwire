@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { version } from '../../../package.json';
 import { adapters } from './adapters';
 import { runDiscover } from './commands/discover';
 import { runImport } from './commands/import';
@@ -10,6 +11,8 @@ const USAGE = `Usage:
   runwire import [--adapter <id>] [--home <dir>] [--db <path>] [--no-titles] [--force]
   runwire discover --adapter <id> [--home <dir>] [--json] [--no-titles]
   runwire serve [--db <path>] [--host <host>] [--port <n>] [--no-titles] [--expose]
+  runwire --version
+  runwire --help
 
 Known adapters: ${adapters.map((a) => a.id).join(', ')}
 
@@ -17,6 +20,16 @@ Runwire is early beta: flags, output and the database schema may change.`;
 
 async function main(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
+
+  if (subcommand === '--version' || subcommand === '-v') {
+    await streamOutput.out(version);
+    return 0;
+  }
+
+  if (subcommand === '--help' || subcommand === '-h') {
+    await streamOutput.out(USAGE);
+    return 0;
+  }
 
   if (subcommand === 'import') {
     let values: { adapter?: string; home?: string; db?: string; titles: boolean; force: boolean };
@@ -147,12 +160,10 @@ async function main(argv: string[]): Promise<number> {
   return 2;
 }
 
-if (import.meta.main) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    async (e) => {
-      await streamOutput.err(`error: ${e instanceof Error ? e.message : String(e)}`);
-      process.exit(1);
-    },
-  );
-}
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  async (e) => {
+    await streamOutput.err(`error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  },
+);

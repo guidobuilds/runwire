@@ -29,8 +29,9 @@ packages/adapter-pi/           Pi and Gentle Shell adapters
 packages/adapter-codex/        Codex adapter
 packages/orchestrator-orca/    Orca session links ([orca.md](orca.md))
 packages/cli/                  composition root (D76): adapter registry + the `runwire` command
-packages/server/               local HTTP API over SQLite
+packages/server/               local HTTP API over SQLite; also serves the web UI in release binaries (D104)
 packages/web/                  web explorer; talks to the server over HTTP only
+scripts/                       dev server, release build, smoke test and installers ([releasing.md](releasing.md))
 fixtures/<harness>/            redacted sessions: versions, subagents, canary, malformed
 ```
 
