@@ -31,9 +31,9 @@ Scanner output without an impact analysis is closed with a pointer to this polic
 
 ## Our process
 
-- We acknowledge a complete report within 3 business days.
-- We triage severity and affected versions within 7 business days.
-- We aim to ship a fix or mitigation within 90 days and agree on the disclosure date with you.
+- We acknowledge the report, triage it and work on a fix as soon as the maintainer is able to. This is
+  a spare-time project, so there are no guaranteed response or fix times.
+- We agree on the disclosure date with you.
 - We credit you in the advisory unless you prefer to stay anonymous.
 
 There is no paid bug bounty.
@@ -43,7 +43,8 @@ There is no paid bug bounty.
 Runwire is designed for a single trusted machine:
 
 - **Loopback only by default.** `runwire serve` binds to `127.0.0.1` and refuses a non-loopback
-  host unless `--expose` is passed. The API has no authentication.
+  host unless `--expose` is passed. On loopback it rejects requests addressed to any other host name,
+  which blocks DNS rebinding. The API has no authentication.
 - **No network calls.** Import and discovery never contact a remote service.
 - **Read-only harness access.** Harness logs and databases are opened read-only and never modified.
 - **Metadata only.** Allowlists drop prompts, responses, code, tool input/output and reasoning
