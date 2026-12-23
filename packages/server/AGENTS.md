@@ -29,4 +29,5 @@ bun run typecheck
 - `createServer` refuses a non-loopback `host` (and an empty one) unless
   `allowNonLocal: true` is passed (F3). The CLI maps that to the explicit
   `--expose` flag; empty is always refused, never treated as bind-all.
+- A server bound to loopback answers 403 unless the `Host` header names loopback, before any routing (D108).
 - Update the Bruno collection in `collections/sessions-api/` when an endpoint changes.

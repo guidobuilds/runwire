@@ -77,6 +77,10 @@ Output:
 - **stderr** — one line: `runwire serve listening on http://<host>:<port>`. stdout stays clean. The process runs
   until SIGINT/SIGTERM.
 
+On a loopback address, every request must use `127.0.0.1`, `localhost` or `[::1]` as its host, on any port.
+Any other `Host` header returns `403` with `{ "error": "forbidden host" }`, so a website cannot reach the
+API through DNS rebinding. The check does not apply when `--expose` binds a non-loopback address.
+
 ### `GET /api/sessions`
 
 List root sessions with optional filters and offset pagination:
