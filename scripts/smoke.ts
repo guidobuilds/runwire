@@ -53,6 +53,20 @@ function install() {
   });
 }
 
+async function removeWorkDirectory(): Promise<void> {
+  let failure: unknown;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      await rm(work, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      failure = error;
+      await Bun.sleep(500);
+    }
+  }
+  console.warn(`could not remove ${work}: ${failure}`);
+}
+
 async function readListeningUrl(stream: ReadableStream<Uint8Array>): Promise<string> {
   const decoder = new TextDecoder();
   let output = '';
@@ -115,5 +129,5 @@ try {
   console.log(`smoke test passed: ${archive} ${version}`);
 } finally {
   await downloads.stop(true);
-  await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await removeWorkDirectory();
 }
