@@ -27,3 +27,7 @@ skills-lock.json
 
 # Bun-only workspace (bun.lock is the source of truth): ignore other package managers' lockfiles
 pnpm-lock.yaml
+
+# Fixtures imitate harness homes, so they contain directories ignored above
+!fixtures/**/.claude/
+!fixtures/**/.local/

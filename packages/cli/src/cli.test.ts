@@ -344,3 +344,21 @@ describe('runwire import', () => {
     }
   });
 });
+
+describe('runwire --version and --help', () => {
+  test('--version prints only the released version', async () => {
+    const { version } = await Bun.file(resolve(REPO_ROOT, 'package.json')).json();
+    for (const flag of ['--version', '-v']) {
+      expect(await run([flag])).toEqual({ code: 0, stdout: `${version}\n`, stderr: '' });
+    }
+  });
+
+  test('--help prints the usage to stdout', async () => {
+    for (const flag of ['--help', '-h']) {
+      const { code, stdout, stderr } = await run([flag]);
+      expect(code).toBe(0);
+      expect(stderr).toBe('');
+      expect(stdout).toContain('Usage:');
+    }
+  });
+});

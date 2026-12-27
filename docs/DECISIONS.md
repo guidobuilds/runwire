@@ -111,6 +111,19 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 105 | Turn marks | The lanes response adds the root session's turns and the chart marks where each one starts. Grouping the chart by turn is not included. |
 | 106 | Turn start | A `turn` step's `at` is when the turn started. Claude Code records the end of a turn, so its adapter pairs each turn with the prompt that opened it (mapping 2.3.0, re-imported by D82). Interrupted turns now count. |
 
+## Binary releases (2026-12-22)
+
+Procedure: [releasing.md](releasing.md).
+
+| # | Topic | Decision |
+|---|---|---|
+| 107 | One version | The repo has one SemVer version, in the root `package.json`. Workspace packages stay private at `0.0.0`. A release is a `v<version>` tag on `main`; the workflow rejects a tag that does not match. |
+| 108 | One executable | Releases are `bun build --compile` executables with the web UI embedded; `runwire serve` serves it on the same origin as the API. From source the server stays API-only and Vite serves the UI. The executable never loads `.env` or `bunfig.toml` from the working directory: a `bunfig.toml` preload would run a project's code. |
+| 109 | Bun version | Pinned exactly in `packageManager`, read by CI and releases, because the runtime ships inside the executable. 1.4.5 over 1.5.0 at the time: the 1.5.0 executable was 46 % larger (166 MB against 114 MB) and the release was four days old. `bun compile` (ahead-of-time) is experimental and not used. |
+| 110 | Installers | `install.sh` and `install.ps1` are release assets. They verify SHA-256 and run the binary before replacing the installed one. The shell installer never edits shell profiles. There is no self-update command and no update check: Runwire makes no network calls. |
+| 111 | Release targets | macOS and Linux (glibc) on arm64 and x64, Windows on x64. Each is built and smoke-tested on its own platform, not cross-compiled. |
+| 112 | Host header | A server bound to loopback only answers requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]`, on any port, and returns `403` otherwise. Without it, a website could point its own name at loopback (DNS rebinding) and read the API as same-origin. Any port is accepted so SSH tunnels work. A non-loopback bind (`--expose`) skips the check: its valid names are unknown and the API is already open to the network. |
+
 ## Proposed (not implemented)
 
 - **Widen `Step.error` to `call` steps** so a failed API call can carry `error` directly instead of a

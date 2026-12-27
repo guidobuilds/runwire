@@ -6,7 +6,6 @@ A tutorial: install Runwire, import your agent sessions once, and look at what l
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) 1.3 or newer.
 - At least one supported harness with sessions on disk: **Claude Code** (`~/.claude/projects/`),
   **OpenCode** (`~/.local/share/opencode/`), **Pi** (`~/.pi/agent/sessions/`), **Codex**
   (`~/.codex/sessions/`) or **Gentle Shell** (`~/.gentle-shell/agent/` plus `gentle-agents/sessions/`). No other setup is needed — Runwire
@@ -15,18 +14,16 @@ A tutorial: install Runwire, import your agent sessions once, and look at what l
 ## Install
 
 ```sh
-git clone https://github.com/guidobuilds/runwire.git
-cd runwire
-bun install
+curl -fsSL https://github.com/guidobuilds/runwire/releases/latest/download/install.sh | sh
 ```
 
-There is no global install yet; every command below runs through the workspace with
-`bun run runwire`.
+On Windows, and for other options, see [install.md](install.md). To run from a clone instead, use
+`bun run runwire` wherever this page says `runwire`.
 
 ## First import
 
 ```sh
-bun run runwire import
+runwire import
 ```
 
 This runs every registered adapter and writes one row per session into `~/.runwire/runwire.db`.
@@ -57,10 +54,18 @@ That file is the whole product of the import: one record per session with token 
 To peek at raw data without touching the store at all:
 
 ```sh
-bun run runwire discover --adapter claude-code
+runwire discover --adapter claude-code
 ```
 
 This prints one short human-readable line per session to stdout, straight from the harness files, without writing anything.
+
+## Open the web UI
+
+```sh
+runwire serve
+```
+
+Open <http://127.0.0.1:8787>. `Ctrl-C` stops it.
 
 ## Next steps
 

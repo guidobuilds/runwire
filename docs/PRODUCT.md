@@ -48,7 +48,7 @@ Runwire answers those questions from data the harness already leaves on disk.
 | `packages/adapter-*` | Claude Code, OpenCode, Pi, Gentle Shell and Codex adapters |
 | `packages/orchestrator-orca` | Links between sessions launched, assigned or messaged through Orca |
 | `packages/cli` | `runwire import`, `runwire discover`, `runwire serve`; the adapter registry |
-| `packages/server` | Local HTTP API over SQLite |
+| `packages/server` | Local HTTP API over SQLite; serves the web explorer in release binaries |
 | `packages/web` | Web explorer (beta) |
 
 The next milestones are tracked in the README's roadmap. No dates are promised.

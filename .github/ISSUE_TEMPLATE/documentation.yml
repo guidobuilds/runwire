@@ -1,0 +1,62 @@
+name: Documentation
+description: Report missing, wrong or outdated documentation.
+title: "[Docs]: "
+labels: ["documentation", "status: idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say what is wrong or missing.
+
+        Runwire is beta. New issues start at `status: idea`; leave the Specification section empty if
+        you do not know the answers. A maintainer completes it with you before moving the issue to
+        `status: specified`, and no work starts before that.
+  - type: input
+    id: location
+    attributes:
+      label: Page or file
+      description: URL or repository path.
+      placeholder: docs/usage/install.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+      description: Describe the gap, error or outdated content.
+    validations:
+      required: true
+  - type: textarea
+    id: audience
+    attributes:
+      label: Why it matters
+      description: Who reads this page, and what does the gap prevent?
+  - type: textarea
+    id: suggested-content
+    attributes:
+      label: Suggested content
+      description: Optional wording, example or link.
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification
+
+        Optional at creation. Complete it before the issue moves to `status: specified`.
+  - type: textarea
+    id: specification-changes
+    attributes:
+      label: Exact changes
+      description: Sections or files to add, remove or rewrite.
+  - type: textarea
+    id: specification-source-of-truth
+    attributes:
+      label: Source of truth
+      description: Code, tests or upstream docs that confirm the correct content.
+  - type: checkboxes
+    id: before-submitting
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I can open a pull request for this.

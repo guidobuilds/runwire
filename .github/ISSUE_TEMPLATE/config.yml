@@ -6,3 +6,6 @@ contact_links:
   - name: Questions and ideas
     url: https://github.com/guidobuilds/runwire/discussions
     about: Ask a question or discuss an idea before opening an issue.
+  - name: Documentation
+    url: https://github.com/guidobuilds/runwire/tree/main/docs
+    about: Install Runwire, look up a command or read how it works.
