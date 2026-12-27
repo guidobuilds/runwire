@@ -88,13 +88,22 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 93 | Cost | Sum of what the sessions in the tree reported. A stored `0` with output tokens is not reported. A partial sum is shown as a minimum with the count. Never estimated. |
 | 94 | Active time | Gaps of up to five minutes between steps, merged across parallel agents, plus time covered by running tools (at most 60 minutes per call, none for tools that wait for the user). Elapsed time is secondary. |
 | 95 | Zero-token calls | A call with no prompt input and no output is a harness echo and counts nowhere. Lanes keep the ones a tool step attaches to. |
-| 96 | Lanes | Lane height follows zoom (30–96 px) and adds the cached/new bar and then text. Hover only reads; a click opens the call in a side panel. |
+| 96 | Lanes | Lane height follows zoom (38–96 px, see D103) and adds text when a call is wide enough. Hover only reads; a click opens the call in a side panel. |
 | 97 | OpenCode reasoning | OpenCode stores reasoning apart from output. The adapter stores `output + reasoning` as `output` so D5 holds; mapping 1.3.0 re-imports existing sessions (D82). |
 | 98 | Orca session links (2026-12-22) | A session can be launched by at most one other session and can receive assignments and messages from many. Links live in `session_links`, apart from `parent_id`, across harnesses. Runwire says "no launcher detected", never "started by a person": Orca does not record that. |
 | 99 | Launched sessions in the list | They keep their own row, marked with the session that launched them, and also appear in that session's profile. |
 | 100 | Links and totals | Links add no tokens, cost or sessions to any total. To be revisited once detection is proven. |
 | 101 | Transcripts and Orca data | They may be read locally to identify sessions. Only identifiers, enums and timestamps are stored; the rest is dropped before it leaves the reader. |
 | 102 | OpenWork | `openwork-v1.db` is an optional third origin of the OpenCode adapter. Its absence is normal and silent; a broken file does not stop the other origins. |
+
+## Execution chart (2026-12-27)
+
+| # | Topic | Decision |
+|---|---|---|
+| 103 | Execution block | A block stays one model call. Action, cache and events have separate zones, so a cache break is a full-height cut in a color nothing else uses, and tier is a glyph with a word instead of a color. |
+| 104 | Findings and layers | Findings are what to review (cache breaks, failed calls, context over the threshold, high tier on simple work). Layers are facts that can be hidden. Cache breaks are always drawn. Repeated-failure groups and the MCP indicator are removed: failures are listed one by one and MCP is already a block color. |
+| 105 | Turn marks | The lanes response adds the root session's turns and the chart marks where each one starts. Grouping the chart by turn is not included. |
+| 106 | Turn start | A `turn` step's `at` is when the turn started. Claude Code records the end of a turn, so its adapter pairs each turn with the prompt that opened it (mapping 2.3.0, re-imported by D82). Interrupted turns now count. |
 
 ## Proposed (not implemented)
 

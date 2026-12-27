@@ -45,12 +45,8 @@ export function bucketSize(pixelsPerCall: number): number {
 export type LaneBucket = {
   from: number;
   to: number;
-  count: number;
+  calls: LaneColumn[];
   kind: LaneColumn['kind'];
-  tier: LaneColumn['tier'];
-  maxContextPercent: number | null;
-  maxPromptInput: number | null;
-  cacheBreak: boolean;
 };
 
 function dominant<T>(values: T[]): T | undefined {
@@ -67,29 +63,19 @@ function dominant<T>(values: T[]): T | undefined {
   return best;
 }
 
-function maximum(values: (number | null)[]): number | null {
-  let max: number | null = null;
-  for (const value of values) if (value !== null) max = Math.max(max ?? value, value);
-  return max;
-}
-
 export function bucket(cols: readonly LaneColumn[], size: number): LaneBucket[] {
   const groups = new Map<number, LaneColumn[]>();
   for (const col of cols) {
     const from = Math.floor(col.index / size) * size;
-    const group = groups.get(from) ?? [];
-    group.push(col);
-    groups.set(from, group);
+    const group = groups.get(from);
+    if (group) group.push(col);
+    else groups.set(from, [col]);
   }
-  return [...groups].map(([from, group]) => ({
+  return [...groups].map(([from, calls]) => ({
     from,
     to: from + size - 1,
-    count: group.length,
-    kind: dominant(group.map((c) => c.kind)) ?? 'reply',
-    tier: dominant(group.map((c) => c.tier)) ?? null,
-    maxContextPercent: maximum(group.map((c) => c.contextPercent)),
-    maxPromptInput: maximum(group.map((c) => c.promptInput)),
-    cacheBreak: group.some((c) => c.cacheBreak !== null),
+    calls,
+    kind: dominant(calls.map((call) => call.kind)) ?? 'reply',
   }));
 }
 

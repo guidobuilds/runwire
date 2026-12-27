@@ -1,7 +1,7 @@
 import type { Layout, Rect } from './layout';
 
 export type Hit = {
-  zone: 'label' | 'axis' | 'lane' | 'context' | 'navigator' | 'scrollbar' | 'outside';
+  zone: 'label' | 'turns' | 'axis' | 'lane' | 'context' | 'navigator' | 'scrollbar' | 'outside';
   lane: string | null;
   column: number | null;
 };
@@ -16,6 +16,7 @@ export function hitTest(x: number, y: number, layout: Layout): Hit {
   const zones = [
     ['scrollbar', layout.scrollbar],
     ['label', layout.labels],
+    ['turns', layout.turns],
     ['axis', layout.axis],
     ['lane', layout.lanesArea],
     ['context', layout.context],

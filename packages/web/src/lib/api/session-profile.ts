@@ -17,6 +17,7 @@ import type {
   LaneEvent,
   LaneModel,
   LanesResponse,
+  LaneTurn,
   MergedEventsQuery,
   MergedEventsResponse,
   ModelsResponse,
@@ -736,6 +737,7 @@ function normalizeLanes(value: unknown): SessionProfileLanes {
     !laneCount(value.callCount) ||
     !laneCount(value.excludedNullAtCount) ||
     !Array.isArray(value.models) ||
+    !Array.isArray(value.turns) ||
     !Array.isArray(value.agents)
   )
     throw invalidLanes();
@@ -760,11 +762,24 @@ function normalizeLanes(value: unknown): SessionProfileLanes {
     new Set(agents.map((agent) => agent.id)).size !== agents.length
   )
     throw invalidLanes();
+  const rootSeqs = new Set(agents[0]?.calls.seq);
+  const turns = value.turns.map((turn): LaneTurn => {
+    if (
+      !isRecord(turn) ||
+      !laneCount(turn.seq) ||
+      !rootSeqs.has(turn.seq) ||
+      typeof turn.at !== 'string' ||
+      !Number.isFinite(Date.parse(turn.at))
+    )
+      throw invalidLanes();
+    return { seq: turn.seq, at: turn.at };
+  });
   return {
     view: 'lanes',
     sessionId: value.sessionId,
     scope: value.scope,
     models,
+    turns,
     agents,
     callCount: value.callCount,
     excludedNullAtCount: value.excludedNullAtCount,

@@ -38,9 +38,11 @@ function show(index: number) {
 
 it('explains a cache break and lists every token field', () => {
   const { panel } = show(1);
-  expect(panel).toHaveTextContent(
-    'Re-read 35k tokens the previous call already had. There was a 3m pause before it; the model did not change.',
-  );
+  expect(panel).toHaveTextContent('Cache break: re-read 35k');
+  expect(panel).toHaveTextContent('No long pause, same model.');
+  expect(panel).toHaveTextContent('Re-read35k');
+  expect(panel).toHaveTextContent('New10k');
+  expect(panel).toHaveTextContent('TierHigh');
   expect(panel).toHaveTextContent('Prompt50k');
   expect(panel).toHaveTextContent('From cache5k 10.0%');
   expect(panel).toHaveTextContent('Uncached45k');

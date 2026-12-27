@@ -1,6 +1,6 @@
 # Adapter: Claude Code
 
-Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '2.2.0'` (adds dispatch receipts, [orca.md](../orca.md)). `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up.
+Status: implements the 2026-09-04 contract (D68–D74), `adapterVersion: '2.3.0'` (2.2.0 added dispatch receipts, [orca.md](../orca.md); 2.3.0 places each turn at its start). `discover(ctx, known)` computes every `SessionBundle` field itself (records.ts + compute.ts + project.ts); core only validates, persists, links and rolls up.
 
 Based on structure-only inspection of CLI versions 2.1.22x–2.1.251 on macOS (2026-08-29). Validated on the inspected machine (2026-08-30): 731 sources (367 root, 364 subagent), zero parse failures, cold scan 1.3 s / warm rescan 22 ms. Fields marked *(newer)* were only seen in the latest versions.
 
@@ -55,9 +55,9 @@ Records are one JSON object per line. Top-level `type` drives the mapping.
 | `type` | Produces | Fields used |
 |---|---|---|
 | `assistant` | `Step kind=call`, one per `requestId` (`model`, token columns; `<synthetic>` models keep usage, `model` undefined) → token totals, `api_calls`, `model_primary`, `effort`; `Step kind=model-change` (`from_value`/`to_value`) on non-synthetic transitions → `model_changes`; `Step kind=tool` per `tool_use` block (`tool_name`, `tool_category`, `model` (the emitting message's model; absent for `<synthetic>`), `call_id = id`, `skill_name` when the tool is `Skill`, `mcp_server`/`mcp_tool` when the name is a proven `mcp__server__tool` — see "MCP identity"), emitted regardless of `requestId` dedup → `tool_calls`, `session_tool_counts` | `requestId`, `timestamp`, `effort`, `message.model`, `message.usage.{input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, output_tokens_details.thinking_tokens}`, `message.content[].{type, name, id, input.skill}` |
-| `user` | `Step kind=turn` → `turns` when not `isMeta` and no `tool_result` block (only when the file has no `system/turn_duration` records); each `tool_result` block pairs strictly by `tool_use_id` with the pending `tool` step (`error = is_error`, `duration_ms` from both timestamps); an unmatched result is not a step (diagnostic `unpaired-tool-result`) | `timestamp`, `isMeta`, `message.content[].{type, tool_use_id, is_error}` |
+| `user` | A prompt (not `isMeta`, not `isCompactSummary`, no `tool_result` block) opens a turn: `Step kind=turn` → `turns`, `at` = the prompt. In files with `system/turn_duration` records the step is emitted at the first `assistant` record after it, so a prompt with no answer is not a turn; each `tool_result` block pairs strictly by `tool_use_id` with the pending `tool` step (`error = is_error`, `duration_ms` from both timestamps); an unmatched result is not a step (diagnostic `unpaired-tool-result`) | `timestamp`, `isMeta`, `isCompactSummary`, `message.content[].{type, tool_use_id, is_error}` |
 | `system` / `subtype: compact_boundary` | `Step kind=compaction` (`compaction_trigger`, `pre_tokens`, `post_tokens`) → `compactions` | `compactMetadata.{trigger, preTokens, postTokens}` |
-| `system` / `subtype: turn_duration` | `Step kind=turn` with `duration_ms` (replaces the `user`-derived turns when present) | `durationMs`, `timestamp` |
+| `system` / `subtype: turn_duration` | Closes the open turn and sets its `duration_ms`. Calls that follow without a prompt (a background task, for example) open a new turn. An interrupted turn keeps no duration | `durationMs`, `timestamp` |
 | `system` (other subtypes) | timestamps only (`started_at` / `ended_at`) | `timestamp` |
 | `permission-mode` | `Step kind=mode-change` (`from_value`/`to_value`) → `mode_primary`, `mode_changes` | `permissionMode` |
 | `cost-state` *(newer)* | `cost_usd` (last one wins) | `totalCostUSD` |

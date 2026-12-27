@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSessionProfileLanes } from '@/lib/api/session-profile';
 import { server } from '@/mocks/node';
 import { AgentLanes, type FocusedCall } from './agent-lanes';
+import { collectFindings } from './findings';
 import nested from './fixtures/nested.json';
 import short from './fixtures/short.json';
+import { buildModel } from './model';
 import { drawFrame } from './renderer/draw';
+import { lanesResponse } from './test-lanes';
 
 vi.mock('./renderer/draw', async (original) => ({
   ...(await original<typeof import('./renderer/draw')>()),
@@ -67,7 +70,7 @@ describe('Agent Lanes', () => {
     const user = userEvent.setup();
     mount();
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
-    expect(canvas).toHaveAccessibleName(/1 agent,.*findings/);
+    expect(canvas).toHaveAccessibleName(/1 agent,.*cache breaks/);
     expect(screen.getByText('Ctrl/⌘ + scroll to zoom · drag to pan')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
     expect(screen.queryByText('Ctrl/⌘ + scroll to zoom · drag to pan')).not.toBeInTheDocument();
@@ -119,17 +122,13 @@ describe('Agent Lanes', () => {
     await waitFor(() => expect(drawnSize()).toMatchObject({ width: 1000, height: 0 }));
   });
 
-  it('starts with quiet defaults and mounts the live legend', async () => {
+  it('starts with every layer on, no active finding and the live legend', async () => {
     mount();
     await screen.findByLabelText(/Agent lanes:.*calls/);
-    expect(screen.getByRole('button', { name: /Indicators 6\/8/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Detections \d+ available/ })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('agent-lanes:detections') ?? 'null')).toEqual([]);
+    for (const name of [/^Cache breaks/, /^Failed calls/, /^Context over 85%/, /^High tier/])
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
     expect(localStorage.getItem('agent-lanes:threshold')).toBe('85');
-    const enabled = JSON.parse(localStorage.getItem('agent-lanes:indicators') ?? '[]');
-    expect(enabled).toHaveLength(6);
-    expect(enabled).not.toContain('skills');
-    expect(enabled).not.toContain('mcp');
+    expect(JSON.parse(localStorage.getItem('agent-lanes:layers') ?? '[]')).toHaveLength(6);
     expect(screen.getByRole('region', { name: 'Agent lanes legend' })).toHaveTextContent(
       '1 column = 1 call',
     );
@@ -146,91 +145,80 @@ describe('Agent Lanes', () => {
     await waitFor(() => expect(legend).toHaveTextContent('1 column = 2 calls'));
   });
 
-  it('preserves stored preferences', async () => {
-    localStorage.setItem('agent-lanes:indicators', JSON.stringify(['skills', 'mcp']));
-    localStorage.setItem('agent-lanes:detections', JSON.stringify(['failure-group']));
+  it('preserves stored preferences and ignores unknown layers', async () => {
+    localStorage.setItem('agent-lanes:layers', JSON.stringify(['context', 'mcp']));
     localStorage.setItem('agent-lanes:threshold', '90');
     mount();
     await screen.findByLabelText(/Agent lanes:.*calls/);
-    expect(screen.getByRole('button', { name: /Indicators 2\/8/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Detections \d+ found/ })).toBeInTheDocument();
-    expect(localStorage.getItem('agent-lanes:threshold')).toBe('90');
+    expect(screen.getByRole('button', { name: /^Context over 90%/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('agent-lanes:layers') ?? '[]')).toHaveLength(6);
   });
-  it('loads the MSW lanes with an accessible summary and menu controls', async () => {
+
+  it('switches a layer off in the drawing and remembers it', async () => {
     const user = userEvent.setup();
     mount();
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     expect(canvas).toHaveAttribute('tabindex', '0');
-    await user.click(screen.getByRole('button', { name: /Indicators/ }));
-    const checkbox = screen.getByRole('checkbox', { name: /Context %/ });
+    await user.click(screen.getByRole('button', { name: 'Layers' }));
+    const checkbox = screen.getByRole('checkbox', { name: /Context used/ });
     expect(checkbox).toBeChecked();
     await user.click(checkbox);
     expect(checkbox).not.toBeChecked();
     await waitFor(() =>
-      expect(drawFrame).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
-        expect.anything(),
-        expect.objectContaining({ enabledIndicators: expect.not.arrayContaining(['context']) }),
-        expect.anything(),
-      ),
+      expect(vi.mocked(drawFrame).mock.calls.at(-1)?.[3].layers).not.toContain('context'),
     );
-    expect(JSON.parse(localStorage.getItem('agent-lanes:indicators') ?? '[]')).not.toContain(
-      'context',
-    );
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Indicators/ }));
-    await user.click(canvas);
-    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
+    expect(JSON.parse(localStorage.getItem('agent-lanes:layers') ?? '[]')).not.toContain('context');
   });
 
-  it('expands and focuses a finding and collapses only parents in the label column', async () => {
+  it('jumps to a finding, expands its lane and clears it on Fit', async () => {
     const user = userEvent.setup();
     mount('nested');
     await screen.findByLabelText(/Agent lanes:/);
-    const parent = nested.agents.find((agent) => agent.id === 'sub-3');
-    if (!parent) throw new Error('missing parent');
-    const { buildModel } = await import('./model');
-    const labels = buildModel(nested as LanesResponse);
-    const label = labels.byId.get('sub-3')?.label;
+    const model = buildModel(nested as LanesResponse);
+    const label = model.byId.get('sub-3')?.label;
     await user.click(screen.getByRole('button', { name: `Collapse ${label}` }));
     expect(screen.getByRole('button', { name: `Expand ${label}` })).toHaveTextContent('+5 hidden');
-    const leaf = labels.agents.find((agent) => !labels.children.get(agent.id)?.length);
+    const leaf = model.agents.find((agent) => !model.children.get(agent.id)?.length);
     expect(screen.queryByRole('button', { name: `Collapse ${leaf?.label}` })).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Detections/ }));
-    await user.click(screen.getByRole('checkbox', { name: /Context over threshold/ }));
-    await user.click(screen.getByRole('checkbox', { name: /Failure group/ }));
-    await user.click(screen.getByRole('checkbox', { name: /High-tier mechanical work/ }));
-    const findings = screen.getByRole('list', { name: 'Findings' });
-    const finding = within(findings)
-      .getAllByRole('button')
-      .find((button) =>
-        button.textContent?.includes(`${labels.byId.get('sub-3.2.2')?.label} · calls`),
-      );
-    expect(finding).toBeDefined();
-    if (!finding) throw new Error('fixture needs a child finding');
-    await user.click(finding);
-    await waitFor(() =>
-      expect(drawFrame).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
-        expect.objectContaining({
-          view: expect.objectContaining({ span: expect.any(Number) }),
-        }),
-        expect.objectContaining({
-          focusedFinding: expect.objectContaining({ agentId: expect.any(String) }),
-        }),
-        expect.anything(),
-      ),
-    );
-    expect(screen.getByRole('status', { name: 'Focused finding' })).not.toHaveTextContent(
-      'sub-3.2.2:',
-    );
-    const call = vi.mocked(drawFrame).mock.calls.at(-1);
-    expect(call?.[2].view.span).toBeLessThan(nested.callCount);
-    await user.keyboard('{Escape}');
+    const { findings } = collectFindings(model, 85)['high-tier'];
+    const position = findings.findIndex(({ agentId }) => agentId.startsWith('sub-3.'));
+    const target = findings[position];
+    if (!target) throw new Error('fixture needs a nested finding');
+    await user.click(screen.getByRole('button', { name: /^High tier/ }));
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    const items = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('button');
+    await user.click(items[position] as HTMLElement);
+    await waitFor(() => {
+      const [, , state, options] = vi.mocked(drawFrame).mock.calls.at(-1) ?? [];
+      expect(options?.focusedFinding).toEqual(target);
+      expect(state?.view.span).toBeLessThan(nested.callCount);
+      expect(state?.view.start).toBeLessThanOrEqual(target.from);
+    });
     expect(screen.getByRole('button', { name: `Collapse ${label}` })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(screen.queryByRole('status', { name: 'Current finding' })).toBeNull();
+  });
+
+  it('points at cache breaks outside the visible lanes and scrolls to them', async () => {
+    const user = userEvent.setup();
+    const call = { minute: 0, promptInput: 40_000 };
+    const cacheBreak = { rereadTokens: 30_000, pauseMs: null, modelChanged: false };
+    const response = lanesResponse(
+      Array.from({ length: 14 }, (_, index) => ({
+        id: index ? `child-${index}` : 'root',
+        parentId: index ? 'root' : null,
+        calls: [index === 13 ? { ...call, cacheBreak } : call],
+      })),
+    );
+    server.use(http.get('/api/sessions/:id/profile/lanes', () => HttpResponse.json(response)));
+    mount();
+    await user.click(await screen.findByRole('button', { name: '1 cache break below' }));
+    await waitFor(() =>
+      expect(vi.mocked(drawFrame).mock.calls.at(-1)?.[2].scrollY).toBeGreaterThan(0),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '1 cache break below' })).toBeNull(),
+    );
   });
 
   it('shows a hover that follows the call and ignores the pointer', async () => {
@@ -238,17 +226,17 @@ describe('Agent Lanes', () => {
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     const move = (x: number, y: number) =>
       fireEvent(canvas, new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
-    move(170, 40);
+    move(178, 70);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('#1');
     expect(tooltip).toHaveClass('pointer-events-none');
     const anchor = tooltip.getAttribute('style');
-    move(171, 41);
+    move(179, 71);
     await waitFor(() => expect(drawFrame).toHaveBeenCalled());
     expect(tooltip.getAttribute('style')).toBe(anchor);
-    move(168 + (720 * 2.5) / short.callCount, 40);
+    move(176 + (712 * 2.5) / short.callCount, 70);
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('#3'));
-    move(20, 40);
+    move(20, 70);
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   });
 
@@ -260,13 +248,13 @@ describe('Agent Lanes', () => {
     const press = (from: number, to: number) => {
       fireEvent(
         canvas,
-        new MouseEvent('pointerdown', { bubbles: true, clientX: from, clientY: 40 }),
+        new MouseEvent('pointerdown', { bubbles: true, clientX: from, clientY: 70 }),
       );
-      fireEvent.click(canvas, { clientX: to, clientY: 40 });
+      fireEvent.click(canvas, { clientX: to, clientY: 70 });
     };
-    press(300, 170);
+    press(300, 178);
     expect(screen.queryByRole('complementary')).toBeNull();
-    press(170, 170);
+    press(178, 178);
     const panel = await screen.findByRole('complementary', { name: 'Call details' });
     expect(panel).toHaveTextContent('#1');
     await waitFor(() =>
@@ -307,7 +295,7 @@ describe('Agent Lanes', () => {
     mount();
     const canvas = await screen.findByLabelText(/Agent lanes:.*calls/);
     await waitFor(() => expect(drawFrame).toHaveBeenCalled());
-    fireEvent.click(canvas, { clientX: 80, clientY: 40 });
+    fireEvent.click(canvas, { clientX: 80, clientY: 70 });
     await waitFor(() =>
       expect(vi.mocked(drawFrame).mock.calls.at(-1)?.[3].selectedAgentId).toBe(short.agents[0]?.id),
     );
@@ -367,5 +355,29 @@ describe('Agent Lanes', () => {
     await expect(fetchSessionProfileLanes('test')).rejects.toThrow(
       'invalid session profile lanes response',
     );
+  });
+
+  it('requires every turn to start at a call of the root session', async () => {
+    const response = structuredClone(short) as LanesResponse;
+    const serve = (turns: unknown) =>
+      server.use(
+        http.get('/api/sessions/:id/profile/lanes', () =>
+          HttpResponse.json({ ...response, turns }),
+        ),
+      );
+    serve([{ seq: 1, at: '2026-01-01T00:00:00.000Z', prompt: 'never copy' }]);
+    expect((await fetchSessionProfileLanes('test')).turns).toEqual([
+      { seq: 1, at: '2026-01-01T00:00:00.000Z' },
+    ]);
+    for (const turns of [
+      undefined,
+      [{ seq: 9999, at: '2026-01-01T00:00:00.000Z' }],
+      [{ seq: 1 }],
+    ]) {
+      serve(turns);
+      await expect(fetchSessionProfileLanes('test')).rejects.toThrow(
+        'invalid session profile lanes response',
+      );
+    }
   });
 });

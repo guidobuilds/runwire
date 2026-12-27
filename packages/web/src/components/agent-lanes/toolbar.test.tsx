@@ -1,8 +1,7 @@
 import type { LanesResponse } from '@runwire/core';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { detect, rules } from './detections';
 import short from './fixtures/short.json';
 import { buildModel } from './model';
 import { Toolbar, type ToolbarProps } from './toolbar';
@@ -10,16 +9,9 @@ import { Toolbar, type ToolbarProps } from './toolbar';
 function toolbarProps(): ToolbarProps {
   return {
     model: buildModel(short as LanesResponse),
-    indicators: [],
-    detections: [],
-    contextThreshold: 85,
-    findings: [],
-    availableCount: 0,
+    visibleLayers: ['context'],
     fullscreen: false,
-    onIndicator: vi.fn(),
-    onDetection: vi.fn(),
-    onThreshold: vi.fn(),
-    onFinding: vi.fn(),
+    onLayer: vi.fn(),
     onZoom: vi.fn(),
     onFit: vi.fn(),
     onFullscreen: vi.fn(),
@@ -33,13 +25,10 @@ it.each([1, 2, 1198])('formats every summary count noun for %i', (count) => {
   if (!agent || !col) throw new Error('missing fixture data');
   props.model = {
     ...props.model,
+    turns: [],
     callCount: count,
     agents: Array.from({ length: count }, () => agent),
-    cols: Array.from({ length: count }, (_, index) => ({
-      ...col,
-      model: `model-${index}`,
-      fails: 1,
-    })),
+    cols: Array.from({ length: count }, (_, index) => ({ ...col, model: `model-${index}` })),
   };
   render(<Toolbar {...props} />);
   const n = count.toLocaleString('en-US');
@@ -49,92 +38,35 @@ it.each([1, 2, 1198])('formats every summary count noun for %i', (count) => {
   ).toBeInTheDocument();
 });
 
-it('describes Context % as the session maximum, including unknown context', async () => {
-  const props = toolbarProps();
-  props.model = {
-    ...props.model,
-    cols: props.model.cols.map((col, index) => ({
-      ...col,
-      contextPercent: index === 0 ? 92 : null,
-    })),
-  };
-  const { rerender } = render(<Toolbar {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: /Indicators/ }));
-  const context = await screen.findByRole('checkbox', { name: 'Context % max 92%' });
-  expect(context.closest('label')).toHaveAttribute(
-    'title',
-    'Maximum context usage across all calls in this session; unknown model windows excluded.',
-  );
-  props.model = {
-    ...props.model,
-    cols: props.model.cols.map((col) => ({ ...col, contextPercent: null })),
-  };
-  rerender(<Toolbar {...props} />);
-  expect(screen.getByRole('checkbox', { name: 'Context % unavailable' })).toBeInTheDocument();
-});
-
-it('explains detection sources, counts and numbered human-labeled findings', async () => {
+it('counts turns, toggles layers and zooms', async () => {
   const user = userEvent.setup();
-  const model = buildModel(short as LanesResponse);
-  const findings = detect(model);
-  const onFinding = vi.fn();
-  const onZoom = vi.fn();
-  const onFit = vi.fn();
-  const onDetection = vi.fn();
-  const onThreshold = vi.fn();
-  render(
-    <Toolbar
-      model={model}
-      indicators={[]}
-      detections={rules.map((r) => r.id)}
-      contextThreshold={85}
-      findings={findings}
-      availableCount={findings.length}
-      fullscreen={false}
-      onIndicator={vi.fn()}
-      onDetection={onDetection}
-      onThreshold={onThreshold}
-      onFinding={onFinding}
-      onZoom={onZoom}
-      onFit={onFit}
-      onFullscreen={vi.fn()}
-    />,
-  );
+  const props = toolbarProps();
+  render(<Toolbar {...props} />);
+  expect(screen.getByText('3 turns · 110 calls · 1 agent · 1 model')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Zoom out' }));
   await user.click(screen.getByRole('button', { name: 'Zoom in' }));
   await user.click(screen.getByRole('button', { name: 'Fit' }));
-  expect(onZoom).toHaveBeenNthCalledWith(1, 0.8);
-  expect(onZoom).toHaveBeenNthCalledWith(2, 1.25);
-  expect(onFit).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole('button', { name: /Detections/ }));
-  expect(screen.getByText('from model + call kind')).toBeInTheDocument();
-  expect(screen.getByText('from Context %')).toBeInTheDocument();
-  expect(screen.getByText('from Failures')).toBeInTheDocument();
-  for (const rule of rules) {
-    const count = rule.detect(model, 85).length;
-    expect(
-      screen.getByText(`${count} finding${count === 1 ? '' : 's'}`, {
-        selector: `[data-rule="${rule.id}"]`,
-      }),
-    ).toBeInTheDocument();
-  }
-  const threshold = screen.getByRole('spinbutton', { name: 'Context threshold (%)' });
-  expect(threshold.closest('[data-rule-row]')).toHaveTextContent('Context over threshold');
-  fireEvent.change(threshold, { target: { value: '90' } });
-  expect(onThreshold).toHaveBeenLastCalledWith(90);
-  await user.click(screen.getByRole('checkbox', { name: /Context over threshold/ }));
-  expect(onDetection).toHaveBeenCalledWith('context-threshold');
-  const buttons = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('button');
-  buttons.forEach((button, index) => {
-    const finding = findings[index];
-    if (!finding) throw new Error('missing finding');
-    expect(button).toHaveTextContent(`${index + 1}. ${finding.text}`);
-    expect(button).toHaveTextContent(`main · calls #${finding.from + 1}–#${finding.to + 1}`);
-  });
-  await user.click(buttons[0] as HTMLElement);
-  expect(onFinding).toHaveBeenCalledWith(findings[0]);
-  await user.keyboard('{Escape}');
-  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: /Indicators/ }));
-  expect(screen.queryByRole('list', { name: 'Agents' })).toBeNull();
+  expect(props.onZoom).toHaveBeenNthCalledWith(1, 0.8);
+  expect(props.onZoom).toHaveBeenNthCalledWith(2, 1.25);
+  expect(props.onFit).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: 'Layers' }));
+  expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+  expect(screen.getByRole('checkbox', { name: /Context used peak \d+%/ })).toBeChecked();
+  await user.click(screen.getByRole('checkbox', { name: /Pauses over 5 minutes/ }));
+  expect(props.onLayer).toHaveBeenCalledWith('pauses');
+});
+
+it('explains how to read the chart without claiming a cause for cache breaks', async () => {
+  const user = userEvent.setup();
+  render(<Toolbar {...toolbarProps()} />);
+  await user.click(screen.getByRole('button', { name: 'How to read' }));
+  const help = await screen.findByRole('dialog', { name: 'How to read this chart' });
+  for (const title of [
+    'Each block is one model call',
+    'A pink cut is a cache break',
+    'A vertical line starts a turn',
+    'What counts as a cache break',
+  ])
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+  expect(help).toHaveTextContent('It does not know the cause.');
 });

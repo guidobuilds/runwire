@@ -8,7 +8,7 @@ missing tree parents/depths use the prototype defaults (`main`, depth 1).
 These fixtures deliberately use the prototype's model windows and tiers. Production
 responses obtain those configurable values from core's `lookupModelCatalog` instead.
 Compaction/model-change marks (including `after`) and tool spawn IDs are retained;
-turn marks are omitted. `spawnCallId` is null because the samples have no tool call IDs.
+`turns` is synthetic: evenly spread starts on the root's own calls, or one for the whole session. `spawnCallId` is null because the samples have no tool call IDs.
 The contract cannot represent the number of unlinked agent-tool steps: subagent marks
 therefore count linked spawn IDs, or at least one when the call kind is `agent`.
 
@@ -23,12 +23,11 @@ and `detect` functions with all three rules enabled and threshold 85, over the o
 five sample JSON files. The extractor ran with Bun in a system temporary directory;
 it was not added to the repository. The JSON retains the original finding text.
 
-The S19 tests compare exact agent IDs, inclusive global zero-based `from`/`to` ranges,
-and finding order. Text comparisons normalize only information discarded by the
-contract: mechanical findings say “only mechanical tools” instead of listing tool
-categories; failure findings omit the category suffix. Context text is unchanged.
-The prototype uses transitive failure groups: consecutive failing calls must be at
-most 10 local calls apart, not necessarily within 10 calls across the entire group.
+The S19 tests compare the high-tier and context runs: agent IDs, inclusive global zero-based
+`from`/`to` ranges and text. Mechanical findings say "only reads and commands" instead of
+listing tool categories. The oracle also holds failure groups, which the chart no longer
+detects: every call with a failed tool is listed on its own, so those entries are skipped.
+The oracle only has context runs of three or more calls; the chart also reports shorter ones.
 
 ## Renderer API notes
 
@@ -42,7 +41,6 @@ most 10 local calls apart, not necessarily within 10 calls across the entire gro
 - Viewport coordinates are relative to the lane plotting area (exclude name gutter).
   `zoom` factor > 1 zooms in; `pan` delta is in calls. `fit` reserves at least 12 slots; zoom reaches 6.
   Buckets align to global indices, with inclusive ranges and first-call tie breaking.
-  Apply bucketing per lane. Null-only context buckets stay null. `tickStep` accepts
+  Apply bucketing per lane. `tickStep` accepts
   desired call spacing (for example `90 / ppc(view, width)`).
-- Precompute indicator output and findings when session/options change, not per frame.
-  Color tokens in the indicator registry are declarations for T4, not CSS definitions.
+- Precompute findings when the session or the threshold changes, not per frame.
