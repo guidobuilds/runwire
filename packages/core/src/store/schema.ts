@@ -434,6 +434,9 @@ export function migrate(db: Database): void {
   rebuildModelIdentity(db);
 
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_source_id ON sessions(source_id)');
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_sessions_effective_source ON sessions(COALESCE(source_id, source_path))',
+  );
   db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_parent_id ON sessions(parent_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_project_key ON sessions(project_key)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_harness_id ON sessions(harness_id)');

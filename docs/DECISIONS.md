@@ -96,6 +96,12 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 101 | Transcripts and Orca data | They may be read locally to identify sessions. Only identifiers, enums and timestamps are stored; the rest is dropped before it leaves the reader. |
 | 102 | OpenWork | `openwork-v1.db` is an optional third origin of the OpenCode adapter. Its absence is normal and silent; a broken file does not stop the other origins. |
 
+## Store tuning (2026-12-27)
+
+| # | Topic | Decision |
+|---|---|---|
+| 113 | SQLite settings | `synchronous = NORMAL` under WAL: a power cut can lose the last commits but not corrupt the file, and the next scan imports them again. Writers wait up to 5 s for each other instead of failing with `SQLITE_BUSY`. An index on `COALESCE(source_id, source_path)` stops scans from growing with the square of the session count. |
+
 ## Execution chart (2026-12-27)
 
 | # | Topic | Decision |

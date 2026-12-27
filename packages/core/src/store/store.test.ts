@@ -81,6 +81,74 @@ describe('openStore file permissions (SEC-03)', () => {
   });
 });
 
+describe('openStore concurrency', () => {
+  const LOCK_HOLDER = `
+    import { Database } from 'bun:sqlite';
+    const db = new Database(process.argv[1]);
+    db.exec('BEGIN IMMEDIATE');
+    db.exec("INSERT INTO projects (key, name, identity) VALUES ('holder', 'p', 'cwd')");
+    console.log('locked');
+    await Bun.sleep(300);
+    db.exec('COMMIT');
+    db.close();
+  `;
+
+  async function whileAnotherProcessWrites(run: (path: string) => void): Promise<void> {
+    const dir = mkdtempSync(join(tmpdir(), 'runwire-store-'));
+    const path = join(dir, 'runwire.db');
+    openStore(path).close();
+    const holder = Bun.spawn([process.execPath, '-e', LOCK_HOLDER, path], { stdout: 'pipe' });
+    try {
+      const { value } = await holder.stdout.getReader().read();
+      expect(new TextDecoder().decode(value).trim()).toBe('locked');
+      run(path);
+      expect(await holder.exited).toBe(0);
+    } finally {
+      holder.kill();
+      await holder.exited;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }
+
+  test('waits for another process to finish writing instead of failing', async () => {
+    await whileAnotherProcessWrites((path) => {
+      const store = openStore(path);
+      try {
+        store.db.run("INSERT INTO projects (key, name, identity) VALUES ('late', 'p', 'cwd')");
+        const keys = store.db.query('SELECT key FROM projects ORDER BY key').values();
+        expect(keys).toEqual([['holder'], ['late']]);
+      } finally {
+        store.close();
+      }
+    });
+  });
+
+  test('a file store uses WAL with synchronous NORMAL', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'runwire-store-'));
+    const store = openStore(join(dir, 'runwire.db'));
+    try {
+      expect(store.db.query('PRAGMA journal_mode').values()).toEqual([['wal']]);
+      expect(store.db.query('PRAGMA synchronous').values()).toEqual([[1]]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+});
+
+describe('source lookups', () => {
+  test.each([
+    'DELETE FROM sessions WHERE COALESCE(source_id, source_path) = ? AND id <> ?',
+    'DELETE FROM sessions WHERE harness_id = ? AND COALESCE(source_id, source_path) = ?',
+    'SELECT source_locator FROM sessions WHERE harness_id = ? AND COALESCE(source_id, source_path) = ?',
+  ])('use the effective source index: %s', (sql) => {
+    const store = openStore(':memory:');
+    const plan = store.db.query(`EXPLAIN QUERY PLAN ${sql}`).all('a', 'b') as { detail: string }[];
+    expect(plan[0]?.detail).toContain('idx_sessions_effective_source');
+    store.close();
+  });
+});
+
 describe('migrate', () => {
   test('creates every §5 table, index and view', () => {
     const db = new Database(':memory:');

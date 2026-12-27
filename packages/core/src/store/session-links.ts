@@ -428,7 +428,7 @@ export function resolveSessionLinks(db: Database): void {
       update.run(kind, status, reason, fromId, toId, stepSeq, row.id);
     }
   });
-  run();
+  run.immediate();
 }
 
 export function readLinkCoverage(db: Database): LinkCoverageRow[] {

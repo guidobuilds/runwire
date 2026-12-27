@@ -2,6 +2,8 @@ import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync } from 'node:fs';
 import { migrate } from './schema';
 
+const BUSY_TIMEOUT_MS = 5000;
+
 export type Store = { db: Database; close: () => void };
 
 function chmodPrivate(path: string): void {
@@ -15,9 +17,11 @@ export function openStore(path: string): Store {
   if (fileBacked) {
     chmodPrivate(path);
   }
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
   db.exec('PRAGMA foreign_keys = ON;');
   if (fileBacked) {
     db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA synchronous = NORMAL;');
   }
   migrate(db);
   if (fileBacked) {
