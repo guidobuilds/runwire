@@ -2,6 +2,10 @@
 
 The commands of the `runwire` CLI. Definitions of the stored fields: [what-runwire-knows.md](what-runwire-knows.md) and [ARCHITECTURE.md §5](../ARCHITECTURE.md#5-sqlite-schema).
 
+## `runwire --version`, `runwire --help`
+
+Print the version (only the number) or the usage to stdout and exit `0`. Short forms: `-v`, `-h`.
+
 ## `runwire import`
 
 ```text
@@ -56,7 +60,8 @@ Output:
 runwire serve [--db <path>] [--host <host>] [--port <n>] [--no-titles]
 ```
 
-Starts the local HTTP API. This is the first long-running process in the repo — it does **not**
+Starts the local HTTP API and, in the release binary, the web UI at `/`. From source it serves the API
+only; `bun run dev` adds the UI. This is the first long-running process in the repo — it does **not**
 watch the database; it reads SQLite live per request, so an `import` and a `serve` can coexist under WAL.
 `POST /api/scan` is the one write endpoint: it runs the same import as `runwire import`.
 
@@ -71,6 +76,10 @@ Output:
 
 - **stderr** — one line: `runwire serve listening on http://<host>:<port>`. stdout stays clean. The process runs
   until SIGINT/SIGTERM.
+
+On a loopback address, every request must use `127.0.0.1`, `localhost` or `[::1]` as its host, on any port.
+Any other `Host` header returns `403` with `{ "error": "forbidden host" }`, so a website cannot reach the
+API through DNS rebinding. The check does not apply when `--expose` binds a non-loopback address.
 
 ### `GET /api/sessions`
 
@@ -104,7 +113,8 @@ Response:
 `GET /api/sessions/{id}` is unchanged; a query string there is ignored.
 
 All runwire API routes are served under `/api`; the legacy un-prefixed `/sessions*`
-and `/` paths are not exposed by the server.
+paths are not exposed by the server. In the release binary every other path returns the web UI; from
+source it returns `404`.
 
 ### `POST /api/scan`
 

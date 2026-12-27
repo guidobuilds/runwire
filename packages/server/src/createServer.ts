@@ -17,6 +17,7 @@ import {
   readSessionLinks,
 } from '@runwire/core';
 import { parseProfileQuery } from './profile-query';
+import { createWebAssets } from './web-assets';
 
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 8787;
@@ -28,18 +29,26 @@ export type CreateServerOptions = {
   scan?: () => Promise<ImportReport>;
   allowNonLocal?: boolean;
   modelOverrides?: () => readonly ModelOverride[];
+  webRoot?: string;
 };
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+function hasLoopbackHostHeader(req: Request): boolean {
+  const authority = req.headers.get('host');
+  if (authority === null) return false;
+  const url = URL.parse(`http://${authority}`);
+  return url !== null && LOOPBACK_HOSTNAMES.has(url.hostname);
+}
 
 function assertBindHost(host: string, allowNonLocal: boolean): void {
   if (host === '') {
     throw new Error('refusing to bind an empty host');
   }
   if (allowNonLocal) return;
-  const loopback =
-    host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-  if (!loopback) {
+  if (!LOOPBACK_HOSTNAMES.has(host)) {
     throw new Error(
       `refusing to bind ${host}: pass allowNonLocal to expose the unauthenticated API`,
     );
@@ -189,6 +198,8 @@ function profileEndpoint(path: string): { encodedId: string; endpoint: ProfileEn
 export function createServer(opts: CreateServerOptions): Bun.Server<unknown> {
   const { db, host, port } = opts;
   assertBindHost(host, opts.allowNonLocal === true);
+  const webAssets = opts.webRoot === undefined ? undefined : createWebAssets(opts.webRoot);
+  const loopbackOnly = LOOPBACK_HOSTNAMES.has(host);
   let scanInFlight: Promise<ImportReport> | undefined;
   return Bun.serve({
     hostname: host,
@@ -196,6 +207,9 @@ export function createServer(opts: CreateServerOptions): Bun.Server<unknown> {
     idleTimeout: 0,
     maxRequestBodySize: 1024,
     async fetch(req, server) {
+      if (loopbackOnly && !hasLoopbackHostHeader(req)) {
+        return json({ error: 'forbidden host' }, 403);
+      }
       let path: string;
       try {
         path = new URL(req.url).pathname;
@@ -370,6 +384,11 @@ export function createServer(opts: CreateServerOptions): Bun.Server<unknown> {
             return invalidQueryParam(key);
           }
           return json(listHarnesses(db), 200);
+        }
+        if (webAssets !== undefined && !path.startsWith(`${API_PREFIX}/`)) {
+          if (method !== 'GET' && method !== 'HEAD') return methodNotAllowed('GET, HEAD');
+          const asset = webAssets(path);
+          if (asset !== undefined) return asset;
         }
         return json({ error: 'not found' }, 404);
       } catch {

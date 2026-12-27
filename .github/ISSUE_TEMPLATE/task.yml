@@ -1,0 +1,86 @@
+name: Task
+description: Track tech debt, chores, testing, performance and integration work.
+title: "[Task]: "
+labels: ["status: idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for work that is neither a bug nor a feature.
+
+        Runwire is beta. New issues start at `status: idea`; leave the Specification section empty if
+        you do not know the answers. A maintainer completes it with you before moving the issue to
+        `status: specified`, and no work starts before that.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong today, and what is the evidence?
+    validations:
+      required: true
+  - type: textarea
+    id: desired-outcome
+    attributes:
+      label: Desired outcome
+      description: What should be true when this is done?
+    validations:
+      required: true
+  - type: dropdown
+    id: work-category
+    attributes:
+      label: Work category
+      options: [Tech debt, Chore / maintenance, Testing, Performance, Integration, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Runwire does this affect?
+      options:
+        - Import / discovery
+        - Adapter (new harness)
+        - Adapter (existing harness)
+        - Database / schema
+        - CLI
+        - API
+        - Web UI
+        - Installer / releases
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Packages or flows affected, and anything out of scope.
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification
+
+        Optional at creation. Complete it before the issue moves to `status: specified`.
+  - type: textarea
+    id: specification-approach
+    attributes:
+      label: Approach
+      description: The plan, including rejected alternatives.
+  - type: textarea
+    id: specification-risks
+    attributes:
+      label: Risks
+      description: What could break, and which behavior must not change?
+  - type: textarea
+    id: specification-verification
+    attributes:
+      label: Verification
+      description: Commands and checks that prove the task is complete.
+  - type: checkboxes
+    id: before-submitting
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I can open a pull request for this.

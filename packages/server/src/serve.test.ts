@@ -402,6 +402,65 @@ describe('createServer bind guard (F3)', () => {
   });
 });
 
+describe('createServer Host header', () => {
+  const status = async (base: string, path: string, host: string, method = 'GET') =>
+    (await fetch(`${base}${path}`, { method, headers: { host, 'x-runwire-scan': '1' } })).status;
+
+  test('a loopback server answers loopback names on any port', async () => {
+    const { store, server, base } = await startServer();
+    try {
+      for (const host of ['127.0.0.1', 'localhost:9000', 'LOCALHOST', '[::1]:8787']) {
+        expect(await status(base, '/api/sessions', host), host).toBe(200);
+      }
+    } finally {
+      server.stop();
+      store.close();
+    }
+  });
+
+  test('a loopback server refuses any other name and does not scan', async () => {
+    let scans = 0;
+    const scan = async () => {
+      scans += 1;
+      return { perAdapter: {}, durationMs: 0 } as ImportReport;
+    };
+    const { store, server, base } = await startServer({ scan });
+    try {
+      for (const host of [
+        'evil.example',
+        'evil.example:8787',
+        'localhost.evil.example',
+        '127.0.0.1.evil.example',
+        '192.168.1.20',
+        'not a host',
+      ]) {
+        for (const path of ['/', '/api', '/api/sessions']) {
+          expect(await status(base, path, host), `${host}${path}`).toBe(403);
+        }
+        expect(await status(base, '/api/scan', host, 'POST'), host).toBe(403);
+      }
+      expect(scans).toBe(0);
+      expect(await status(base, '/api/scan', 'localhost', 'POST')).toBe(200);
+      expect(scans).toBe(1);
+    } finally {
+      server.stop();
+      store.close();
+    }
+  });
+
+  test('a server exposed on another address accepts any name', async () => {
+    const store = openStore(':memory:');
+    const server = createServer({ db: store.db, host: '0.0.0.0', port: 0, allowNonLocal: true });
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      expect(await status(base, '/api/sessions', 'machine.local')).toBe(200);
+    } finally {
+      server.stop();
+      store.close();
+    }
+  });
+});
+
 describe('createServer /api/sessions query-param strictness', () => {
   async function expect400(query: string, parameter: string) {
     const { store, server, base } = await startServer();
