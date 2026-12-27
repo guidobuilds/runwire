@@ -215,6 +215,7 @@ session_links(id PK, source, at, dispatch_id, message_type,
 - Model identity is normalized: `models.name` is the exact raw harness model string (the canonical key; reserved names such as `unknown`/`other` are stored as-is), and `steps.model_id` / `sessions.model_primary_id` are hard FKs to `models(id)`. The legacy text columns (`steps.model`, `sessions.model_primary`) no longer exist; a NULL model stays a NULL id. Identity is `(provider, name)`: `provider` is the serving provider the harness reported (e.g. `nan`, `openai`, `openai-codex`), NULL when it does not report one (Claude Code). The same name from two providers coexists; the unique constraint lives in two partial unique indexes (`(provider, name)` where provider is not null, `(name)` where it is null) because SQLite UNIQUE treats NULLs as distinct.
 - `harnesses.adapter_version` is the installed adapter metadata, rewritten on every run. `harnesses.imported_version` is a separate nullable completion marker: the adapter mapping version whose full historical import last finished cleanly (D82). The marker is read before the metadata upsert and only advances after a fully clean import, so the two must not be conflated.
 - NULL is the empty state (D72).
+- `openStore` sets WAL, `synchronous = NORMAL` and a 5 s `busy_timeout`. A transaction that reads before it writes starts with `BEGIN IMMEDIATE`: SQLite does not wait when a read lock is upgraded. Lookups by effective source use an index on `COALESCE(source_id, source_path)` (D113).
 
 ### Session summary counts
 

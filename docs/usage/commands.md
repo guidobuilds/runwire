@@ -63,6 +63,7 @@ runwire serve [--db <path>] [--host <host>] [--port <n>] [--no-titles]
 Starts the local HTTP API and, in the release binary, the web UI at `/`. From source it serves the API
 only; `bun run dev` adds the UI. This is the first long-running process in the repo — it does **not**
 watch the database; it reads SQLite live per request, so an `import` and a `serve` can coexist under WAL.
+If two processes write at once, the second waits up to 5 seconds for its turn.
 `POST /api/scan` is the one write endpoint: it runs the same import as `runwire import`.
 
 | Flag | Default | Meaning |

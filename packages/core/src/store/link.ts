@@ -7,7 +7,7 @@ export function linkSessions(db: Database): void {
     recoverCausalParents(db);
     fillChildIds(db);
   });
-  run();
+  run.immediate();
 }
 
 function recoverCausalParents(db: Database): void {

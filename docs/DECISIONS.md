@@ -118,6 +118,12 @@ Procedure: [releasing.md](releasing.md).
 | 111 | Release targets | macOS and Linux (glibc) on arm64 and x64, Windows on x64. Each is built and smoke-tested on its own platform, not cross-compiled. |
 | 112 | Host header | A server bound to loopback only answers requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]`, on any port, and returns `403` otherwise. Without it, a website could point its own name at loopback (DNS rebinding) and read the API as same-origin. Any port is accepted so SSH tunnels work. A non-loopback bind (`--expose`) skips the check: its valid names are unknown and the API is already open to the network. |
 
+## Store tuning (2026-12-27)
+
+| # | Topic | Decision |
+|---|---|---|
+| 113 | SQLite settings | `synchronous = NORMAL` under WAL: a power cut can lose the last commits but not corrupt the file, and the next scan imports them again. Writers wait up to 5 s for each other instead of failing with `SQLITE_BUSY`. An index on `COALESCE(source_id, source_path)` stops scans from growing with the square of the session count. |
+
 ## Proposed (not implemented)
 
 - **Widen `Step.error` to `call` steps** so a failed API call can carry `error` directly instead of a
