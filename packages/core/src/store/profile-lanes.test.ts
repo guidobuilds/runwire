@@ -157,6 +157,29 @@ describe('readProfileLanes', () => {
     ]);
   });
 
+  test('starts each root turn at its first placed call and skips turns without calls', () => {
+    const at = (minute: number) => `2026-01-01T00:0${minute}:00.000Z`;
+    step(0, 'turn', { at: at(0) });
+    step(1, 'call', { output: 1 });
+    step(2, 'turn', { at: at(1) });
+    step(3, 'tool', { tool_category: 'write' });
+    step(4, 'turn', { at: at(2) });
+    step(5, 'call');
+    step(6, 'call', { at: null, output: 1 });
+    step(7, 'call', { output: 1 });
+    step(8, 'call', { output: 1 });
+    step(9, 'turn', { at: at(3) });
+    session('child', 'root');
+    step(0, 'turn', { session_id: 'child' });
+    step(1, 'call', { session_id: 'child', output: 1 });
+    expect(read().turns).toEqual([
+      { seq: 1, at: at(0) },
+      { seq: 7, at: at(2) },
+    ]);
+    expect(read('own').turns).toEqual(read().turns);
+    expect(calls().tools).toEqual([1, 0, 0]);
+  });
+
   test('drops calls that report nothing unless they launched a tool, and null-at calls', () => {
     step(0, 'call');
     step(1, 'call', { at: null, output: 9 });
@@ -278,6 +301,7 @@ describe('readProfileLanes', () => {
       'models',
       'scope',
       'sessionId',
+      'turns',
     ]);
     expect(Object.keys(res.agents[0] ?? {}).sort()).toEqual([
       'agentType',

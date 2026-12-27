@@ -204,7 +204,7 @@ session_links(id PK, source, at, dispatch_id, message_type,
 |---|---|
 | `call` | `model_id`, `uncached_input` … `reasoning_output` |
 | `tool` | `model_id`, `tool_category`, `tool_name`, `mcp_server`, `mcp_tool`, `skill_name`, `call_id`, `child_id`, `duration_ms`, `error` |
-| `turn` | `duration_ms` |
+| `turn` | `duration_ms`; `at` is when the turn started |
 | `harness` | `tool_name` (event name, e.g. `hook:PreToolUse`) |
 | `compaction` | `compaction_trigger`, `pre_tokens`, `post_tokens` |
 | `model-change`, `mode-change` | `from_value`, `to_value` |

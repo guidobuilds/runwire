@@ -25,6 +25,11 @@ export type LaneColumn = {
   output: number | null;
   reasoningOutput: number | null;
   cacheBreak: LaneCacheBreak | null;
+  fresh: number | null;
+  previousPrompt: Pick<LaneColumn, 'promptInput' | 'cachedInput'> | null;
+  cacheKept: boolean;
+  coldStart: boolean;
+  followsLaunch: boolean;
   kind: LaneCallKind;
   tools: number;
   mechanical: boolean;
@@ -38,7 +43,19 @@ export type ModelAgent = Omit<LaneAgent, 'calls'> & {
   detail: string;
   primaryModel: string | null;
   largestPrompt: number | null;
+  breaks: number;
+  reportsCache: boolean;
+  models: LaneAgentModel[];
   cols: LaneColumn[];
+};
+export type LaneAgentModel = { name: string | null; tier: LaneModel['tier'] };
+export type LaneTurnSpan = {
+  number: number;
+  at: number;
+  from: number;
+  to: number;
+  calls: number;
+  breaks: number;
 };
 export type LaneModelData = {
   sessionId: string;
@@ -46,6 +63,7 @@ export type LaneModelData = {
   cols: LaneColumn[];
   byId: Map<string, ModelAgent>;
   children: Map<string, string[]>;
+  turns: LaneTurnSpan[];
   callCount: number;
   excludedNullAtCount: number;
   peakContextPercent: number | null;
@@ -55,6 +73,54 @@ function mostUsedModel(cols: readonly LaneColumn[]): string | null {
   const counts = new Map<string, number>();
   for (const { model } of cols) if (model) counts.set(model, (counts.get(model) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+const KEPT_SHARE = 0.8;
+const COLD_SHARE = 0.1;
+
+function markCache(cols: readonly LaneColumn[]) {
+  let previous: LaneColumn | null = null;
+  cols.forEach((col, local) => {
+    const compacted = col.events.some((event) => event.kind === 'compaction' && !event.after);
+    if (compacted) previous = null;
+    col.followsLaunch = (cols[local - 1]?.spawns.length ?? 0) > 0;
+    if (col.promptInput === null) return;
+    const cached = col.cachedInput ?? 0;
+    col.previousPrompt = previous;
+    col.fresh = col.promptInput - cached;
+    col.cacheKept =
+      !col.cacheBreak && previous !== null && cached >= (previous.promptInput ?? 0) * KEPT_SHARE;
+    col.coldStart =
+      !col.cacheBreak && !compacted && !col.cacheKept && cached < col.promptInput * COLD_SHARE;
+    previous = col;
+  });
+}
+
+function agentModels(cols: readonly LaneColumn[]): LaneAgentModel[] {
+  const models = new Map<string | null, LaneAgentModel>();
+  for (const { model, tier } of cols)
+    if (!models.has(model)) models.set(model, { name: model, tier });
+  return [...models.values()];
+}
+
+function turnSpans(
+  turns: LanesResponse['turns'],
+  root: ModelAgent | undefined,
+  cols: readonly LaneColumn[],
+): LaneTurnSpan[] {
+  const indexBySeq = new Map(root?.cols.map((col) => [col.seq, col.index]));
+  const starts = turns
+    .flatMap(({ seq, at }) => {
+      const from = indexBySeq.get(seq);
+      return from === undefined ? [] : [{ from, at: Date.parse(at) }];
+    })
+    .sort((a, b) => a.from - b.from);
+  if (starts.length < 2) return [];
+  return starts.map(({ from, at }, index) => {
+    const to = starts[index + 1]?.from ?? cols.length;
+    const breaks = cols.slice(from, to).filter((col) => col.cacheBreak).length;
+    return { number: index + 1, at, from, to, calls: to - from, breaks };
+  });
 }
 
 export function buildModel(response: LanesResponse): LaneModelData {
@@ -97,6 +163,11 @@ export function buildModel(response: LanesResponse): LaneModelData {
         output: calls.output[local] ?? null,
         reasoningOutput: calls.reasoningOutput[local] ?? null,
         cacheBreak: calls.cacheBreak[local] ?? null,
+        fresh: null,
+        previousPrompt: null,
+        cacheKept: false,
+        coldStart: false,
+        followsLaunch: false,
         kind: calls.kind[local] ?? 'reply',
         tools: calls.tools[local] ?? 0,
         mechanical: calls.mechanical[local] ?? false,
@@ -128,6 +199,9 @@ export function buildModel(response: LanesResponse): LaneModelData {
           promptInput === null ? largest : Math.max(largest ?? 0, promptInput),
         null,
       ),
+      breaks: agentCols.filter((col) => col.cacheBreak).length,
+      reportsCache: agentCols.some((col) => (col.cachedInput ?? 0) > 0),
+      models: agentModels(agentCols),
       cols: agentCols,
     };
   });
@@ -145,6 +219,7 @@ export function buildModel(response: LanesResponse): LaneModelData {
     agent.cols.forEach((col, local) => {
       col.local = local;
     });
+    markCache(agent.cols);
   }
   return {
     sessionId: response.sessionId,
@@ -152,6 +227,7 @@ export function buildModel(response: LanesResponse): LaneModelData {
     cols,
     byId,
     children,
+    turns: turnSpans(response.turns, agents[0], cols),
     callCount: cols.length,
     excludedNullAtCount: response.excludedNullAtCount,
     peakContextPercent: cols.reduce<number | null>(

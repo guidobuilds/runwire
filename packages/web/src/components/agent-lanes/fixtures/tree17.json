@@ -1,6 +1,7 @@
 {
   "sessionId": "tree17",
   "scope": "tree",
+  "turns": [{ "seq": 1, "at": "2026-10-09T17:48:35.280Z" }],
   "agents": [
     {
       "id": "main",

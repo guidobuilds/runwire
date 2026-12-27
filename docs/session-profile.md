@@ -260,7 +260,7 @@ agrees.
   not reported are dropped (harness echoes), unless a tool step attaches to them. Tool steps attach
   to the agent's previous call by `seq`. `compaction` and `model-change` steps
   attach to the next call, or to the last call with an `after` marker when there
-  is none. `turn`, `harness`, and `mode-change` steps never travel. The call
+  is none. `harness` and `mode-change` steps never travel; `turn` steps travel only as `turns`. The call
   type (`kind`) is decided server-side by tool priority: subagent > MCP > write
   > exec > read/search > other tool > text only — the client never receives the
   tool list.
@@ -268,12 +268,15 @@ agrees.
   window and tier from the core model catalog (`src/models/catalog.ts`),
   resolved per `(provider, name)` at request time in a cascade: exact
   `provider/model` → exact name → prefix → `null`/`null` (the UI then draws no
-  context % and excludes the model from tier-based detections). The same model
+  context % and excludes the model from tier-based findings). The same model
   name through two providers can resolve to different windows and gets two
   `LaneModel` rows. Users override exact entries via `~/.runwire/models.json`
   (a list of `{provider?, model, contextWindow}` objects) — re-read on every
   request, so edits apply without a restart; overrides beat built-ins at exact
   match only. The catalog is configuration, not truth.
+- **Turns.** `turns` lists `{seq, at}` for the root session only: `seq` is the first placed call after
+  a `turn` step and `at` is when that turn started. A turn without calls is left out, so the list can
+  be shorter than the session's `turns` count. Subagent turns never travel.
 - **Token columns.** Each call carries `promptInput`, `uncachedInput`, `cachedInput`, `cacheWrite`,
   `output`, `reasoningOutput` and `cacheBreak` (`null` or the shared facts without the session and
   sequence).
@@ -313,20 +316,37 @@ ten rows per group until expanded. The sessions table marks launched sessions an
   figure has a reading. A reading that points to a call opens it in the lanes. "No call lost its
   cache" is never claimed for a tree without cached input or with calls that did not report.
   While the summary is unavailable, zero breaks read "None detected".
-- **Execution.** The AgentLanes canvas:
-  - Lane height follows zoom from 30 to 96 px. Under 44 px a call is a color and its model tier; from
-    44 px it adds the bar of cached against new input; from 80 px, when a call is at least 72 px wide,
-    it adds action, prompt size and hit rate as text. Grouped calls never show the bar or text.
+- **Execution.** The AgentLanes canvas. One block is one model call; the horizontal axis is the order
+  in which calls started, not time.
+  - Each lane has three zones: events on top, the action block in the middle and the cache track below.
+    Lane height follows zoom from 38 to 96 px. When a call is wide enough, the block adds action, new
+    input and cached share as text.
+  - The cache track draws a line when at least 80 % of the previous prompt came from cache, and a bar,
+    on a logarithmic scale, for the input that did not. A ring is a cold start. Dots mean that the
+    harness did not report the data; dashes, that the agent made no calls there.
+  - A cache break cuts the lane from top to bottom at every zoom level, colors its bar and is counted on
+    the lane label, in the turn and in the whole-session strip. A collapsed parent adds the breaks it
+    hides. When a break is above or below the visible lanes, a button points to it.
+  - The lane label carries the model tier as a glyph and a word. Inside a lane the tier appears only
+    where the model changes.
+  - The turn row numbers the root session's turns, with start time, calls and cache breaks as space
+    allows. A turn runs to the next one and its count includes the subagent calls in between. The row
+    is hidden with fewer than two turns. Turns are numbered over those that made calls.
+  - **Findings** are the things to review: cache breaks (largest first), failed calls, context over the
+    threshold, and high tier on simple work. Each shows its count, or a dash when the session did not
+    record what it needs. Activating one dims the rest and steps through its calls; "List" shows all.
+  - **Layers** are facts without judgement that can be hidden: context used, subagent launches,
+    compactions, model changes, pauses over five minutes and skills.
+  - "How to read" explains every mark, and what counts as a cache break.
   - Inline, the lanes grow to 320 px and then scroll. In fullscreen they share the free height and the
     context chart takes what is left. Zoom keeps the lane under the pointer in place and reaches six
     calls; "Fit" shows at least twelve slots.
-  - Cache breaks are outlined at every zoom level, with the pause before them on the axis.
   - Hover reads the call, group or gap under the pointer and has no controls. A click, or Enter,
     opens the call in a side panel with previous and next call of the same agent and, for a subagent,
     a link to its profile.
-  - Indicators, detections and the context threshold persist locally. The context axis fits the peak
-    and is fixed at 100 % while the threshold detection is on.
-- **Models.** One row per model with its tier color and who used it.
+  - Layers and the context threshold persist locally. The context axis fits the peak and is fixed at
+    100 % while the context finding is active.
+- **Models.** One row per model with its tier and who used it.
 - **Tabs.** Subagents (only with descendants; indented by depth, each row links to its profile),
   Tokens over time, and Events. A tab requests its data when it opens. The events table renders 10
   rows per page by default; the API's own `limit` default stays 50.
@@ -346,6 +366,6 @@ ten rows per group until expanded. The sessions table marks launched sessions an
   an absent model stays `0`, an appeared-but-unobserved model stays `null`.
 - **No raw content.** The profile is metadata-only: no code, prompts, responses,
   args, file paths, or tool output.
-- **No cost inference.** Lane detections use the configurable model tier catalog,
+- **No cost inference.** Lane findings use the configurable model tier catalog,
   not measured prices or inferred monetary savings.
 - **No side-by-side compare view.**

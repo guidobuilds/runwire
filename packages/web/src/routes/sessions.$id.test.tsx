@@ -52,7 +52,7 @@ async function pageReady() {
   await screen.findByRole('heading', { name: 'Cache hit rate' });
   await screen.findByRole('list', { name: 'Signals' });
   await screen.findByRole('heading', { name: 'Models' });
-  await screen.findByRole('button', { name: /Indicators/ });
+  await screen.findByRole('button', { name: 'Layers' });
 }
 
 async function openTab(name: string) {
@@ -267,8 +267,8 @@ describe('/sessions/$id route (session profile)', () => {
     const first = model.byId.get(child.id)?.cols[0];
     if (!first) throw new Error('fixture needs a child call');
     const point = {
-      clientX: 168 + ((first.index + 0.5) / model.callCount) * 720,
-      clientY: 26 + 30 + 15,
+      clientX: 176 + ((first.index + 0.5) / model.callCount) * 712,
+      clientY: (model.turns.length ? 26 : 0) + 26 + 38 + 19,
     };
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));

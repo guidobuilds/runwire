@@ -345,11 +345,14 @@ export type LaneModel = {
   tier: 'high' | 'mid' | 'low' | null;
 };
 
+export type LaneTurn = { seq: number; at: string };
+
 export type LanesResponse = {
   sessionId: string;
   scope: Scope;
   agents: readonly LaneAgent[];
   models: readonly LaneModel[];
+  turns: readonly LaneTurn[];
   callCount: number;
   excludedNullAtCount: number;
 };

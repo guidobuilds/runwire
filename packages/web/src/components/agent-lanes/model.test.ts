@@ -2,6 +2,7 @@ import type { LanesResponse } from '@runwire/core';
 import { describe, expect, it } from 'vitest';
 import short from './fixtures/short.json';
 import { buildModel } from './model';
+import { lanesModel } from './test-lanes';
 
 describe('lane model', () => {
   it('uses main and shortened type labels with stable ordinals and length-bounded truncation', () => {
@@ -99,5 +100,71 @@ describe('lane model', () => {
     });
     expect(model.cols[1]?.contextPercent).toBeCloseTo(5.841);
     expect(buildModel({ ...data, agents: [], callCount: 0 }).cols).toEqual([]);
+  });
+
+  it('compares each prompt with the last reported one, and a compaction resets it', () => {
+    const compaction = {
+      kind: 'compaction' as const,
+      trigger: null,
+      preTokens: null,
+      postTokens: null,
+    };
+    const { agents } = lanesModel([
+      {
+        id: 'root',
+        calls: [
+          { minute: 0, promptInput: 30_000 },
+          { minute: 1, promptInput: null },
+          { minute: 2, promptInput: 32_000, cachedInput: 30_000, spawns: ['child'] },
+          { minute: 3, promptInput: 40_000, cachedInput: 9_000, model: 1 },
+          { minute: 4, promptInput: 12_000, cachedInput: 500, events: [compaction] },
+          { minute: 5, promptInput: 50_000, cachedInput: 100 },
+        ],
+      },
+    ]);
+    const [root] = agents;
+    expect(
+      root?.cols.map((col) => [
+        col.fresh,
+        col.cacheKept,
+        col.coldStart,
+        col.previousPrompt?.promptInput ?? null,
+        col.followsLaunch,
+      ]),
+    ).toEqual([
+      [30_000, false, true, null, false],
+      [null, false, false, null, false],
+      [2_000, true, false, 30_000, false],
+      [31_000, false, false, 32_000, true],
+      [11_500, false, false, null, false],
+      [49_900, false, true, 12_000, false],
+    ]);
+    expect(root).toMatchObject({
+      reportsCache: true,
+      breaks: 0,
+      models: [
+        { name: 'claude-opus-5', tier: 'high' },
+        { name: 'claude-haiku-5', tier: 'low' },
+      ],
+    });
+  });
+
+  it('spans each turn over every agent until the next one, and needs at least two', () => {
+    const agents = [
+      { id: 'root', calls: [{ minute: 0 }, { minute: 5 }, { minute: 9 }] },
+      {
+        id: 'child',
+        parentId: 'root',
+        calls: [
+          { minute: 1, cacheBreak: { rereadTokens: 1, pauseMs: null, modelChanged: false } },
+          { minute: 6 },
+        ],
+      },
+    ];
+    expect(lanesModel(agents, [1, 2]).turns.map(({ at: _, ...turn }) => turn)).toEqual([
+      { number: 1, from: 0, to: 2, calls: 2, breaks: 1 },
+      { number: 2, from: 2, to: 5, calls: 3, breaks: 0 },
+    ]);
+    expect(lanesModel(agents, [1]).turns).toEqual([]);
   });
 });

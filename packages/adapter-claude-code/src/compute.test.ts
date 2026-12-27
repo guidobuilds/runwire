@@ -216,6 +216,53 @@ describe('computeBundle - turns', () => {
     expect(turn?.durationMs).toBe(500);
   });
 
+  test('a turn starts at the prompt that opened it and takes the duration recorded at its end', async () => {
+    const call = (second: number) =>
+      rec({
+        type: 'assistant',
+        requestId: `r${second}`,
+        timestamp: `2026-01-01T00:00:0${second}Z`,
+        message: { model: 'claude-opus-5', usage: { output_tokens: 1 }, content: [] },
+      });
+    const prompt = (second: number, extra = {}) =>
+      rec({
+        type: 'user',
+        timestamp: `2026-01-01T00:00:0${second}Z`,
+        message: { content: [] },
+        ...extra,
+      });
+    const bundle = await computeBundle(
+      baseInput([
+        prompt(0),
+        call(1),
+        prompt(2, { isCompactSummary: true }),
+        call(3),
+        prompt(4),
+        call(5),
+        rec({
+          type: 'system',
+          subtype: 'turn_duration',
+          durationMs: 1500,
+          timestamp: '2026-01-01T00:00:06Z',
+        }),
+        call(7),
+        prompt(8),
+      ]),
+    );
+    expect(
+      bundle.steps.map(({ kind, at, durationMs }) => [kind, at?.slice(17, 19), durationMs]),
+    ).toEqual([
+      ['turn', '00', undefined],
+      ['call', '01', undefined],
+      ['call', '03', undefined],
+      ['turn', '04', 1500],
+      ['call', '05', undefined],
+      ['turn', '07', undefined],
+      ['call', '07', undefined],
+    ]);
+    expect(bundle.session.turns).toBe(3);
+  });
+
   test('turns fall back to non-meta user records with no tool_result block when there is no turn_duration', async () => {
     const bundle = await computeBundle(
       baseInput([

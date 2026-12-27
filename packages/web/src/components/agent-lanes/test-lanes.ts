@@ -14,6 +14,8 @@ export type TestCall = {
   reasoningOutput?: number | null;
   kind?: LaneCallKind;
   tools?: number;
+  mechanical?: boolean;
+  skill?: number;
   failed?: number;
   spawns?: string[];
   events?: Calls['events'][number];
@@ -29,10 +31,18 @@ export type TestAgent = {
 
 const START = Date.parse('2026-09-01T10:00:00.000Z');
 
-export function lanesResponse(agents: readonly TestAgent[]): LanesResponse {
+export function lanesResponse(
+  agents: readonly TestAgent[],
+  turnSeqs: readonly number[] = [],
+): LanesResponse {
+  const root = agents[0]?.calls ?? [];
   return {
     sessionId: agents[0]?.id ?? 'root',
     scope: 'tree',
+    turns: turnSeqs.map((seq) => {
+      const minute = root.find((call, index) => (call.seq ?? index + 1) === seq)?.minute ?? 0;
+      return { seq, at: new Date(START + minute * 60_000).toISOString() };
+    }),
     callCount: agents.reduce((sum, agent) => sum + agent.calls.length, 0),
     excludedNullAtCount: 0,
     models: [
@@ -64,10 +74,10 @@ export function lanesResponse(agents: readonly TestAgent[]): LanesResponse {
           reasoningOutput: column((call) => call.reasoningOutput ?? null),
           kind: column((call) => call.kind ?? 'exec'),
           tools: column((call) => call.tools ?? 1),
-          mechanical: column(() => false),
+          mechanical: column((call) => call.mechanical ?? false),
           failed: column((call) => call.failed ?? 0),
           mcp: column(() => 0),
-          skill: column(() => 0),
+          skill: column((call) => call.skill ?? 0),
           spawns: column((call) => call.spawns ?? []),
           events: column((call) => call.events ?? []),
           cacheBreak: column((call) => call.cacheBreak ?? null),
@@ -77,6 +87,9 @@ export function lanesResponse(agents: readonly TestAgent[]): LanesResponse {
   };
 }
 
-export function lanesModel(agents: readonly TestAgent[]): LaneModelData {
-  return buildModel(lanesResponse(agents));
+export function lanesModel(
+  agents: readonly TestAgent[],
+  turnSeqs: readonly number[] = [],
+): LaneModelData {
+  return buildModel(lanesResponse(agents, turnSeqs));
 }

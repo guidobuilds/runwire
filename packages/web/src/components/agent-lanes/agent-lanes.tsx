@@ -1,18 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelError } from '@/components/session-profile/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { sessionProfileLanesOptions } from '@/queries/session-profile';
 import { CallPanel } from './call-panel';
 import { callAt, callsBetween, laneGapAt } from './call-summary';
-import { detect, type Finding, type RuleId, rules } from './detections';
-import { indicators as catalog } from './indicators';
+import { collectFindings, type Finding } from './findings';
+import { type ActiveFinding, FindingsRow } from './findings-row';
 import { LaneTooltip } from './lane-tooltip';
+import { type LayerId, layerIds } from './layers';
 import { Legend } from './legend';
+import { CacheBreakMark } from './marks';
 import { buildModel, type LaneColumn, type LaneModelData, type ModelAgent } from './model';
-import { drawFrame, prepareOverview } from './renderer/draw';
+import { prepareOverview } from './renderer/axis';
+import { drawFrame } from './renderer/draw';
 import { hitTest } from './renderer/hit-test';
-import { type LaneDetail, laneDetail } from './renderer/lane-geometry';
 import { type Layout, layout } from './renderer/layout';
 import { readLaneTheme } from './renderer/theme';
 import { resolveCanvasSize } from './sizing';
@@ -74,11 +77,26 @@ type Hover = {
 };
 
 const TOOLTIP_WIDTH = 288;
-const TOOLTIP_CLEARANCE = 300;
+const TOOLTIP_CLEARANCE = 340;
 const TOOLTIP_GAP = 6;
 const CLICK_TOLERANCE = 4;
 const FOCUS_SPAN = 24;
+const FOCUS_MARGIN = 1.6;
 const COLLAPSE_BUTTON_HEIGHT = 20;
+const EDGE_TOLERANCE = 4;
+const EDGE_CUE_GAP = 6;
+const NO_FINDINGS: readonly Finding[] = [];
+const NO_HIDDEN_BREAKS = { above: 0, below: 0 };
+
+function hiddenBreaks({ lanes, lanesArea, laneHeight }: Layout) {
+  const bottom = lanesArea.y + lanesArea.height + EDGE_TOLERANCE;
+  const sum = (matches: (y: number) => boolean) =>
+    lanes.reduce((total, { y, breaks }) => total + (matches(y) ? breaks : 0), 0);
+  return {
+    above: sum((y) => y < lanesArea.y - EDGE_TOLERANCE),
+    below: sum((y) => y + laneHeight > bottom),
+  };
+}
 
 function LanesPanel({
   model,
@@ -95,45 +113,35 @@ function LanesPanel({
   const pressed = useRef<{ x: number; y: number } | null>(null);
   const collapseButtons = useRef(new Map<string, HTMLButtonElement>());
   const [liveBucket, setLiveBucket] = useState(1);
-  const [liveDetail, setLiveDetail] = useState<LaneDetail>('color');
+  const [offscreen, setOffscreen] = useState(NO_HIDDEN_BREAKS);
   const [pinnedCall, setPinnedCall] = useState<FocusedCall | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [focusedFinding, setFocusedFinding] = useState<Finding | null>(null);
-  const [indicators, setIndicators] = usePreference(
-    'indicators',
-    catalog.filter((item) => item.id !== 'skills' && item.id !== 'mcp').map((item) => item.id),
-    (value): value is string[] =>
+  const [active, setActive] = useState<ActiveFinding | null>(null);
+  const [visibleLayers, setVisibleLayers] = usePreference<LayerId[]>(
+    'layers',
+    [...layerIds],
+    (value): value is LayerId[] =>
       Array.isArray(value) &&
-      value.every((id) => catalog.some((item) => item.id === id)) &&
-      new Set(value).size === value.length,
-  );
-  const [detections, setDetections] = usePreference<RuleId[]>(
-    'detections',
-    [],
-    (value): value is RuleId[] =>
-      Array.isArray(value) &&
-      value.every((id) => rules.some((rule) => rule.id === id)) &&
+      value.every((id) => layerIds.some((layer) => layer === id)) &&
       new Set(value).size === value.length,
   );
   const [contextThreshold, setContextThreshold] = usePreference(
     'threshold',
     85,
     (value): value is number =>
-      typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,
+      typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 100,
   );
   const { fullscreen, toggle } = useFullscreen(frame);
   const [size, setSize] = useState({ width: 900, height: 0 });
   const [theme, setTheme] = useState(() => readLaneTheme(document.documentElement));
   const findings = useMemo(
-    () => detect(model, detections, contextThreshold),
-    [model, detections, contextThreshold],
-  );
-  const available = useMemo(
-    () => detect(model, undefined, contextThreshold),
+    () => collectFindings(model, contextThreshold),
     [model, contextThreshold],
   );
+  const activeFindings = active ? findings[active.kind].findings : NO_FINDINGS;
+  const focusedFinding = active ? (activeFindings[active.index] ?? null) : null;
   const pinned = pinnedCall
     ? (model.byId.get(pinnedCall.sessionId)?.cols.find((call) => call.seq === pinnedCall.seq) ??
       null)
@@ -145,6 +153,7 @@ function LanesPanel({
   );
   const zones = useMemo(() => layoutAt(fitView(model.callCount), 0), [layoutAt, model]);
   const [contentHeight, setContentHeight] = useState(zones.height);
+  const [lanesBottom, setLanesBottom] = useState(zones.context.y);
   const overview = useMemo(
     () => prepareOverview(model, zones.axis.width),
     [model, zones.axis.width],
@@ -219,7 +228,7 @@ function LanesPanel({
     callCount: model.callCount,
     measure: (view) => {
       const { laneHeight, lanesArea, maxScrollY } = layoutAt(view, 0);
-      return { laneHeight, areaHeight: lanesArea.height, maxScrollY };
+      return { laneHeight, areaTop: lanesArea.y, areaHeight: lanesArea.height, maxScrollY };
     },
     fullscreen,
     resetKey: sessionId,
@@ -228,8 +237,14 @@ function LanesPanel({
       const pixels = ppc(state.view, current.axis.width);
       zonesRef.current = current;
       setLiveBucket(bucketSize(pixels));
-      setLiveDetail(laneDetail(current.laneHeight, pixels));
+      const hiddenNow = hiddenBreaks(current);
+      setOffscreen((previous) =>
+        previous.above === hiddenNow.above && previous.below === hiddenNow.below
+          ? previous
+          : hiddenNow,
+      );
       setContentHeight(current.height);
+      setLanesBottom(current.context.y);
       for (const lane of current.lanes) {
         const button = collapseButtons.current.get(lane.agent.id);
         if (button) {
@@ -250,10 +265,9 @@ function LanesPanel({
           {
             collapsed,
             fullscreen,
-            enabledIndicators: indicators,
-            enabledDetections: detections,
-            findings,
-            threshold: contextThreshold,
+            layers: visibleLayers,
+            findings: active?.kind === 'cache-breaks' ? NO_FINDINGS : activeFindings,
+            threshold: active?.kind === 'context' ? contextThreshold : null,
             selectedAgentId,
             focusedFinding,
             overview,
@@ -295,15 +309,19 @@ function LanesPanel({
   }, []);
   useLayoutEffect(() => {
     if (!focusedFinding) return;
-    const index = zones.lanes.findIndex((lane) => lane.agent.id === focusedFinding.agentId);
+    const position = zones.lanes.findIndex((lane) => lane.agent.id === focusedFinding.agentId);
+    if (position < 0) return;
+    const length = focusedFinding.to - focusedFinding.from + 1;
+    const span = Math.max(FOCUS_SPAN, length * FOCUS_MARGIN);
     const view = clamp(
-      { start: focusedFinding.from - 2, span: focusedFinding.to - focusedFinding.from + 5 },
+      { start: focusedFinding.from + length / 2 - span / 2, span },
       model.callCount,
     );
-    gestures.setView(view, Math.max(0, index) * layoutAt(view, 0).laneHeight);
+    const { laneHeight, lanesArea } = layoutAt(view, 0);
+    gestures.setView(view, (position + 0.5) * laneHeight - lanesArea.height / 2);
   }, [focusedFinding, zones.lanes, gestures, layoutAt, model.callCount]);
   const collapse = (id: string) => {
-    setFocusedFinding(null);
+    setActive(null);
     setSelectedAgentId(id);
     setCollapsed((previous) => {
       const next = new Set(previous);
@@ -325,11 +343,31 @@ function LanesPanel({
       }),
     [model],
   );
-  const focusFinding = (finding: Finding) => {
-    setFocusedFinding(finding);
+  const activate = (next: ActiveFinding | null) => {
+    setActive(next);
+    setHover(null);
+    const finding = next ? findings[next.kind].findings[next.index] : undefined;
+    if (!finding) return;
     setSelectedAgentId(finding.agentId);
     reveal(finding.agentId);
-    setHover(null);
+  };
+  const jumpToBreaks = (direction: 'above' | 'below') => {
+    const { view, scrollY } = gestures.stateRef.current;
+    const current = layoutAt(view, scrollY);
+    const { lanesArea, laneHeight } = current;
+    const broken = current.lanes.filter((lane) => lane.breaks > 0);
+    const target =
+      direction === 'above'
+        ? broken.findLast((lane) => lane.y < lanesArea.y - EDGE_TOLERANCE)
+        : broken.find(
+            (lane) => lane.y + laneHeight > lanesArea.y + lanesArea.height + EDGE_TOLERANCE,
+          );
+    if (!target) return;
+    const offset =
+      direction === 'above'
+        ? target.y - lanesArea.y
+        : target.y + laneHeight - lanesArea.y - lanesArea.height;
+    gestures.setView(view, scrollY + offset);
   };
   const showCall = useCallback(
     (call: LaneColumn, center: boolean) => {
@@ -369,7 +407,7 @@ function LanesPanel({
   }, [focusedCall, model, reveal, showCall, zones.lanes]);
   const summary =
     `Agent lanes: ${formatCount(model.callCount, 'call')}, ` +
-    `${formatCount(model.agents.length, 'agent')}, ${formatCount(findings.length, 'finding')}. ` +
+    `${formatCount(model.agents.length, 'agent')}, ${formatCount(findings['cache-breaks'].findings.length, 'cache break')}. ` +
     'Arrow keys pan; plus and minus zoom; 0 fits all calls; Enter opens a call.';
   return (
     <section
@@ -385,31 +423,30 @@ function LanesPanel({
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <Toolbar
           model={model}
-          indicators={indicators}
-          detections={detections}
-          contextThreshold={contextThreshold}
-          findings={findings}
-          availableCount={available.length}
+          visibleLayers={visibleLayers}
           fullscreen={fullscreen}
-          onIndicator={(id) =>
-            setIndicators((previous) =>
+          onLayer={(id) =>
+            setVisibleLayers((previous) =>
               previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
             )
           }
-          onDetection={(id) => {
-            setFocusedFinding(null);
-            setDetections((previous) =>
-              previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
-            );
+          onZoom={(factor) => gestures.zoom(factor)}
+          onFit={() => {
+            setActive(null);
+            gestures.fit();
           }}
+          onFullscreen={toggle}
+        />
+        <FindingsRow
+          model={model}
+          groups={findings}
+          active={active}
+          threshold={contextThreshold}
+          onActivate={activate}
           onThreshold={(value) => {
-            setFocusedFinding(null);
+            setActive({ kind: 'context', index: 0 });
             setContextThreshold(value);
           }}
-          onFinding={focusFinding}
-          onZoom={(factor) => gestures.zoom(factor)}
-          onFit={gestures.fit}
-          onFullscreen={toggle}
         />
         {model.callCount > 20_000 ? (
           <p role="status" className="px-3 text-xs">
@@ -423,7 +460,7 @@ function LanesPanel({
         ) : null}
         <div
           ref={container}
-          className="relative min-h-0 min-w-0 w-full overflow-hidden"
+          className="relative min-h-0 min-w-0 w-full overflow-hidden border-t"
           style={{
             contain: 'inline-size',
             ...(fullscreen ? { flex: 1 } : { height: contentHeight }),
@@ -505,8 +542,31 @@ function LanesPanel({
                 {hidden ? <span className="sr-only">+{hidden} hidden</span> : null}
               </button>
             ))}
+          {(['above', 'below'] as const).map((direction) =>
+            offscreen[direction] > 0 ? (
+              <button
+                key={direction}
+                type="button"
+                className="absolute right-4 z-10 inline-flex h-7 items-center gap-1.5 rounded-full border bg-popover px-3 font-medium text-popover-foreground text-xs shadow-md"
+                style={
+                  direction === 'above'
+                    ? { top: zones.lanesArea.y + EDGE_CUE_GAP }
+                    : { bottom: contentHeight - lanesBottom + EDGE_CUE_GAP }
+                }
+                onClick={() => jumpToBreaks(direction)}
+              >
+                <CacheBreakMark size={10} />
+                {formatCount(offscreen[direction], 'cache break')} {direction}
+                {direction === 'above' ? (
+                  <ChevronUp aria-hidden="true" className="size-3" />
+                ) : (
+                  <ChevronDown aria-hidden="true" className="size-3" />
+                )}
+              </button>
+            ) : null,
+          )}
         </div>
-        <Legend bucketSize={liveBucket} detail={liveDetail} />
+        <Legend bucketSize={liveBucket} />
         {hover ? (
           <LaneTooltip
             model={model}
@@ -529,13 +589,6 @@ function LanesPanel({
             </li>
           ))}
         </ul>
-        {focusedFinding ? (
-          <p
-            role="status"
-            aria-label="Focused finding"
-            className="sr-only"
-          >{`${model.byId.get(focusedFinding.agentId)?.label ?? 'Agent'}: ${focusedFinding.text} (calls #${focusedFinding.from + 1}–#${focusedFinding.to + 1})`}</p>
-        ) : null}
       </div>
       {pinned ? (
         <CallPanel

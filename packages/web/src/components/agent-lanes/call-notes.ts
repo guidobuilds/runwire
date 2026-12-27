@@ -1,10 +1,9 @@
 import type { LaneEvent } from '@runwire/core';
 import { formatDuration, formatTokens } from '@/components/session-profile/format';
+import { LONG_PAUSE_MS } from './layers';
 import type { LaneColumn, LaneModelData } from './model';
 
 export type CallNote = { tone: 'break' | 'failure' | 'launch' | 'plain'; text: string };
-
-const NOTABLE_PAUSE_MS = 5 * 60_000;
 
 export function pauseLabel(pauseMs: number): string {
   return pauseMs >= 60_000 && pauseMs < 3_600_000
@@ -29,27 +28,28 @@ export function compactionLabel(event: Extract<LaneEvent, { kind: 'compaction' }
     : `${trigger}: ${formatTokens(event.preTokens)} → ${formatTokens(event.postTokens)}`;
 }
 
-export function cacheBreakLabel(facts: NonNullable<LaneColumn['cacheBreak']>): string {
-  const conditions = [
-    ...(facts.pauseMs !== null && facts.pauseMs > NOTABLE_PAUSE_MS
-      ? [`after a ${pauseLabel(facts.pauseMs)} pause`]
-      : []),
-    ...(facts.modelChanged ? ['with a model change'] : []),
-  ];
-  return [`Re-read ${formatTokens(facts.rereadTokens)}`, ...conditions].join(' ');
+export function breakFacts(call: LaneColumn): string {
+  const { pauseMs, modelChanged } = call.cacheBreak ?? { pauseMs: null, modelChanged: false };
+  const pause =
+    pauseMs === null
+      ? 'Pause unknown'
+      : pauseMs <= LONG_PAUSE_MS
+        ? 'No long pause'
+        : call.followsLaunch
+          ? `After ${pauseLabel(pauseMs)} while subagents ran`
+          : `After a ${pauseLabel(pauseMs)} pause`;
+  return `${pause}, ${modelChanged ? 'model changed' : 'same model'}`;
+}
+
+export function failureText(call: LaneColumn): string {
+  return call.tools === 1
+    ? 'The tool call failed'
+    : `${call.fails} of ${call.tools} tool calls failed`;
 }
 
 export function callNotes(model: LaneModelData, call: LaneColumn): CallNote[] {
   const notes: CallNote[] = [];
-  if (call.cacheBreak) notes.push({ tone: 'break', text: cacheBreakLabel(call.cacheBreak) });
-  if (call.fails > 0)
-    notes.push({
-      tone: 'failure',
-      text:
-        call.tools === 1
-          ? 'The tool call failed'
-          : `${call.fails} of ${call.tools} tool calls failed`,
-    });
+  if (call.fails > 0) notes.push({ tone: 'failure', text: failureText(call) });
   if (call.spawns.length > 0)
     notes.push({
       tone: 'launch',
@@ -69,8 +69,8 @@ export function callNotes(model: LaneModelData, call: LaneColumn): CallNote[] {
 }
 
 export const NOTE_CLASS: Record<CallNote['tone'], string> = {
-  break: 'text-(--lane-cache-break)',
-  failure: 'text-(--lane-failure)',
+  break: 'font-semibold text-foreground',
+  failure: 'text-foreground',
   launch: 'text-(--lane-kind-agent)',
   plain: 'text-foreground',
 };

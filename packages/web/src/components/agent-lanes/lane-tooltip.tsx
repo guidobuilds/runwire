@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { formatRate, formatTime, formatTokens } from '@/components/session-profile/format';
+import { cn } from '@/lib/utils';
+import { CacheBreakBox, freshRows, KeptCacheNote } from './cache-facts';
 import { type CallNote, callNotes, NOTE_CLASS } from './call-notes';
 import {
   callKindLabel,
@@ -8,9 +10,10 @@ import {
   kindLabel,
   laneGapAt,
   sumCalls,
+  tierName,
 } from './call-summary';
+import { CacheBreakMark, FailureMark, TierMark } from './marks';
 import type { LaneColumn, LaneModelData } from './model';
-import { PromptBar } from './prompt-bar';
 
 export type LaneTooltipProps = {
   model: LaneModelData;
@@ -32,9 +35,14 @@ function Row({ label, value, detail }: { label: string; value: ReactNode; detail
   );
 }
 
+const NOTE_MARKS: Partial<Record<CallNote['tone'], ReactNode>> = {
+  break: <CacheBreakMark />,
+  failure: <FailureMark />,
+};
+
 function groupNotes(calls: readonly LaneColumn[]): CallNote[] {
   const count = (read: (call: LaneColumn) => number) => calls.reduce((n, c) => n + read(c), 0);
-  const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'} in this group`;
+  const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'} in this column`;
   const breaks = count((call) => (call.cacheBreak ? 1 : 0));
   const failures = count((call) => call.fails);
   const launches = count((call) => call.spawns.length);
@@ -43,7 +51,7 @@ function groupNotes(calls: readonly LaneColumn[]): CallNote[] {
   );
   return [
     ...(breaks ? [{ tone: 'break', text: plural(breaks, 'cache break') } as const] : []),
-    ...(failures ? [{ tone: 'failure', text: plural(failures, 'failed call') } as const] : []),
+    ...(failures ? [{ tone: 'failure', text: plural(failures, 'failed tool call') } as const] : []),
     ...(launches ? [{ tone: 'launch', text: plural(launches, 'subagent launch') } as const] : []),
     ...(compactions ? [{ tone: 'plain', text: plural(compactions, 'compaction') } as const] : []),
   ];
@@ -79,30 +87,32 @@ function CallsContent({
     call.contextPercent === null ? [] : [call.contextPercent],
   );
   const footer = [
-    modelSummary(calls),
-    ...(single ? [formatTime(new Date(first.at).toISOString())] : ['zoom in to separate']),
+    ...(single
+      ? [formatTime(new Date(first.at).toISOString())]
+      : [modelSummary(calls), 'Zoom in to separate the calls']),
     ...(contexts.length === 0 && reported ? ['context window unknown'] : []),
   ];
   return (
     <>
+      {single ? <CacheBreakBox call={first} /> : null}
       {notes.map((note) => (
-        <p key={note.text} className={NOTE_CLASS[note.tone]}>
+        <p key={note.text} className={cn('flex items-center gap-1.5', NOTE_CLASS[note.tone])}>
+          {NOTE_MARKS[note.tone]}
           {note.text}
         </p>
       ))}
-      <PromptBar totals={totals} />
+      {single ? <KeptCacheNote call={first} /> : null}
       <dl className="flex flex-col gap-1.5">
         {single ? null : <Row label="Actions" value={actionSummary(calls)} />}
         {reported ? (
           <>
+            {freshRows(calls).map(({ label, tokens }) => (
+              <Row key={label} label={label} value={formatTokens(tokens)} />
+            ))}
             <Row
               label="From cache"
               value={formatTokens(totals.cachedInput ?? 0)}
               detail={formatRate(hitRate(totals))}
-            />
-            <Row
-              label="Not from cache"
-              value={formatTokens((totals.promptInput ?? 0) - (totals.cachedInput ?? 0))}
             />
           </>
         ) : (
@@ -163,7 +173,18 @@ export function LaneTooltip({
             {range.to > range.from ? `–${range.to + 1}` : ''}
           </span>
         </div>
-        <p className="text-muted-foreground">{agent.label}</p>
+        <p className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {agent.label}
+            {first && rest.length === 0 ? ` · ${first.model ?? 'Unknown model'}` : ''}
+          </span>
+          {first && rest.length === 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <TierMark tier={first.tier} />
+              {tierName(first.tier)}
+            </span>
+          ) : null}
+        </p>
       </div>
       {first ? (
         <CallsContent model={model} calls={[first, ...rest]} />

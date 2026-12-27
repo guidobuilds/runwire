@@ -2,10 +2,11 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatRate, formatTime, formatTokens } from '@/components/session-profile/format';
 import { Button } from '@/components/ui/button';
-import { callNotes, NOTE_CLASS, pauseLabel } from './call-notes';
-import { callKindLabel, hitRate } from './call-summary';
+import { CacheBreakBox, freshRows, KeptCacheNote } from './cache-facts';
+import { callNotes, NOTE_CLASS } from './call-notes';
+import { callKindLabel, hitRate, tierName } from './call-summary';
+import { TierMark } from './marks';
 import type { LaneColumn, LaneModelData } from './model';
-import { PromptBar } from './prompt-bar';
 
 export type CallPanelProps = {
   model: LaneModelData;
@@ -33,28 +34,13 @@ function Row({ label, children, detail }: { label: string; children: ReactNode; 
   );
 }
 
-function CacheBreakNotice({ facts }: { facts: NonNullable<LaneColumn['cacheBreak']> }) {
-  const pause =
-    facts.pauseMs === null
-      ? 'The pause before it is unknown'
-      : `There was a ${pauseLabel(facts.pauseMs)} pause before it`;
-  return (
-    <div className="rounded-md border border-(--lane-cache-break) p-3">
-      <p className="font-medium text-(--lane-cache-break)">Cache break</p>
-      <p>
-        {`Re-read ${formatTokens(facts.rereadTokens)} tokens the previous call already had. ${pause}; the model ${facts.modelChanged ? 'changed' : 'did not change'}.`}
-      </p>
-    </div>
-  );
-}
-
 export function CallPanel({ model, call, onSelect, onOpenNode, onClose }: CallPanelProps) {
   const agent = model.byId.get(call.agentId);
   if (!agent) return null;
   const previous = agent.cols[call.local - 1];
   const next = agent.cols[call.local + 1];
   const reportsCacheWrite = agent.cols.some((item) => (item.cacheWrite ?? 0) > 0);
-  const notes = callNotes(model, call).filter((note) => note.tone !== 'break');
+  const notes = callNotes(model, call);
   return (
     <aside
       aria-label="Call details"
@@ -89,15 +75,22 @@ export function CallPanel({ model, call, onSelect, onOpenNode, onClose }: CallPa
           <X />
         </Button>
       </div>
-      {call.cacheBreak ? <CacheBreakNotice facts={call.cacheBreak} /> : null}
+      <CacheBreakBox call={call} />
+      <KeptCacheNote call={call} />
       {notes.map((note) => (
         <p key={note.text} className={NOTE_CLASS[note.tone]}>
           {note.text}
         </p>
       ))}
-      <PromptBar totals={call} />
       <dl>
         <Row label="Prompt">{reported(call.promptInput)}</Row>
+        {call.cacheBreak
+          ? freshRows([call]).map(({ label, tokens }) => (
+              <Row key={label} label={label}>
+                {formatTokens(tokens)}
+              </Row>
+            ))
+          : null}
         <Row label="From cache" detail={call.promptInput ? formatRate(hitRate(call)) : undefined}>
           {reported(call.cachedInput)}
         </Row>
@@ -117,6 +110,12 @@ export function CallPanel({ model, call, onSelect, onOpenNode, onClose }: CallPa
         </Row>
         <Row label="Agent">{agent.label}</Row>
         <Row label="Model">{call.model ?? 'Unknown model'}</Row>
+        <Row label="Tier">
+          <span className="inline-flex items-center gap-1.5">
+            <TierMark tier={call.tier} />
+            {tierName(call.tier)}
+          </span>
+        </Row>
         <Row label="Time">{formatTime(new Date(call.at).toISOString())}</Row>
       </dl>
       {agent.parentId !== null ? (

@@ -1,9 +1,14 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { AXIS_HEIGHT, LABEL_WIDTH, plotWidth as plotWidthOf } from './renderer/layout';
+import { LABEL_WIDTH, plotWidth as plotWidthOf } from './renderer/layout';
 import { clamp, fitView, pan, type Viewport, zoom } from './viewport';
 
 export type CanvasViewState = { view: Viewport; scrollY: number };
-export type LaneExtent = { laneHeight: number; areaHeight: number; maxScrollY: number };
+export type LaneExtent = {
+  laneHeight: number;
+  areaTop: number;
+  areaHeight: number;
+  maxScrollY: number;
+};
 export type CanvasGestureOptions = {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   width: number;
@@ -48,7 +53,7 @@ export function useCanvasGestures(options: CanvasGestureOptions) {
         0,
         Math.min(
           before.areaHeight,
-          pointerY === undefined ? before.areaHeight / 2 : pointerY - AXIS_HEIGHT,
+          pointerY === undefined ? before.areaHeight / 2 : pointerY - before.areaTop,
         ),
       );
       const lanePosition = (scrollY + offset) / before.laneHeight;
