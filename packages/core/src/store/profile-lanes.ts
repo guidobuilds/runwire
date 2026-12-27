@@ -10,6 +10,7 @@ import type {
   LaneEvent,
   LaneModel,
   LanesResponse,
+  LaneTurn,
   Scope,
 } from './profile-types';
 
@@ -59,7 +60,7 @@ const STEPS_SQL = `
   FROM steps st
   JOIN profile_scope ps ON ps.id = st.session_id
   LEFT JOIN models m ON m.id = st.model_id
-  WHERE st.kind IN ('call', 'tool', 'compaction', 'model-change')
+  WHERE st.kind IN ('call', 'tool', 'compaction', 'model-change', 'turn')
   ORDER BY st.session_id COLLATE BINARY, st.seq ASC
 `;
 
@@ -115,8 +116,10 @@ function assemble(
   children: ReadonlyMap<string, string[]>,
   modelIndex: (name: string | null, provider: string | null) => number,
   breaks: ReadonlyMap<string, LaneCacheBreak>,
-): { calls: LaneCalls; excluded: number } {
+): { calls: LaneCalls; turns: LaneTurn[]; excluded: number } {
   const calls = emptyCalls();
+  const turns: LaneTurn[] = [];
+  let opened: StepRow | null = null;
   let current: number | null = null;
   let excluded = 0;
   let pending: LaneEvent[] = [];
@@ -124,6 +127,10 @@ function assemble(
   const place = (row: StepRow & { at: string }): number => {
     const reported = isReportedCall(row);
     const hasPrompt = promptTokens(row) !== null;
+    if (opened !== null && opened.seq < row.seq) {
+      turns.push({ seq: row.seq, at: opened.at ?? row.at });
+      opened = null;
+    }
     calls.seq.push(row.seq);
     calls.at.push(row.at);
     calls.model.push(modelIndex(row.model, row.model_provider));
@@ -146,7 +153,9 @@ function assemble(
     return calls.seq.length - 1;
   };
   for (const row of rows) {
-    if (row.kind === 'call') {
+    if (row.kind === 'turn') {
+      opened = row;
+    } else if (row.kind === 'call') {
       current = null;
       unreported = null;
       if (row.at === null) {
@@ -199,7 +208,7 @@ function assemble(
       ...pending.map((event) => ({ ...event, after: true as const })),
     ];
   }
-  return { calls, excluded };
+  return { calls, turns, excluded };
 }
 
 export function readProfileLanes(
@@ -253,6 +262,7 @@ export function readProfileLanes(
     ]),
   );
   const agents: LaneAgent[] = [];
+  let turns: LaneTurn[] = [];
   const visited = new Set<string>();
   const stack = [{ node: root, depth: 0 }];
   let callCount = 0;
@@ -276,6 +286,7 @@ export function readProfileLanes(
       spawnCallId: node.spawn_call_id,
       calls: result.calls,
     });
+    if (node.id === sessionId) turns = result.turns;
     callCount += result.calls.seq.length;
     excludedNullAtCount += result.excluded;
     const kids = children.get(node.id) ?? [];
@@ -284,5 +295,5 @@ export function readProfileLanes(
       if (kid) stack.push({ node: kid, depth: depth + 1 });
     }
   }
-  return { sessionId, scope: query.scope, agents, models, callCount, excludedNullAtCount };
+  return { sessionId, scope: query.scope, agents, models, turns, callCount, excludedNullAtCount };
 }

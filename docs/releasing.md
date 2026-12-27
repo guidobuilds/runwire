@@ -1,6 +1,6 @@
 # Releasing
 
-Decisions: D103–D107 in [DECISIONS.md](DECISIONS.md). Runwire is beta: versions are 0.x.
+Decisions: D107–D111 in [DECISIONS.md](DECISIONS.md). Runwire is beta: versions are 0.x.
 
 ## Choose the version
 

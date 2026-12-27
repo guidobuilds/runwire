@@ -4,7 +4,7 @@
 - `src/index.ts` is only ever executed, never imported. Do not guard it with `import.meta.main`: Bun 1.4.5
   reports `false` in Windows executables, and the binary would exit without running.
 - `src/web-root.ts` locates the web UI embedded in the release binary; from source it is `undefined`.
-- `runwire --version` reads the root `package.json`, the only place the version lives (D103).
+- `runwire --version` reads the root `package.json`, the only place the version lives (D107).
 - `src/link-sources.ts` is the registry of orchestrators that link sessions (Orca).
 
 # Checks

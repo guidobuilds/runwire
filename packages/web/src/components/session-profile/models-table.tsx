@@ -1,4 +1,5 @@
 import type { ModelUsageEntry } from '@runwire/core';
+import { TierMark } from '@/components/agent-lanes/marks';
 import type { LaneModelData } from '@/components/agent-lanes/model';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -37,10 +38,6 @@ export function ModelsTable({ sessionId, laneModel, refresh = 0 }: ModelsTablePr
   if (query.isError)
     return <PanelError onRetry={() => void query.refetch()} title="Models could not be loaded" />;
   const tiers = new Map(laneModel?.cols.map((call) => [call.model, call.tier]));
-  const tierColor = (model: string) => {
-    const tier = tiers.get(model);
-    return tier ? `var(--lane-tier-${tier})` : undefined;
-  };
   const reported = (value: number | null, format: (value: number) => string) =>
     value === null ? <span className="text-muted-foreground">Not reported</span> : format(value);
   return (
@@ -63,11 +60,7 @@ export function ModelsTable({ sessionId, laneModel, refresh = 0 }: ModelsTablePr
             <TableRow key={entry.model}>
               <TableCell className="font-medium">
                 <span className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="size-2 rounded-xs"
-                    style={{ backgroundColor: tierColor(entry.model) }}
-                  />
+                  <TierMark tier={tiers.get(entry.model) ?? null} />
                   {readableModel(entry.model)}
                 </span>
               </TableCell>

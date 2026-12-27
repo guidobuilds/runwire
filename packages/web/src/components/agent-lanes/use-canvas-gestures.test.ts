@@ -34,7 +34,7 @@ function wheel(init: WheelEventInit) {
   });
   return event;
 }
-const fixedExtent = () => ({ laneHeight: 30, areaHeight: 320, maxScrollY: 300 });
+const fixedExtent = () => ({ laneHeight: 30, areaTop: 26, areaHeight: 320, maxScrollY: 300 });
 function setup(fullscreen = false, measure: CanvasGestureOptions['measure'] = fixedExtent) {
   const draw = vi.fn();
   let renders = 0;
@@ -133,7 +133,7 @@ it('handles focused keyboard, double-click fit and two-axis pointer drag', () =>
 it('keeps the lane under the pointer in place while zoom changes the lane height', () => {
   const measure: CanvasGestureOptions['measure'] = ({ span }) => {
     const laneHeight = span < 100 ? 60 : 30;
-    return { laneHeight, areaHeight: 320, maxScrollY: laneHeight * 40 - 320 };
+    return { laneHeight, areaTop: 26, areaHeight: 320, maxScrollY: laneHeight * 40 - 320 };
   };
   const { result } = setup(false, measure);
   act(() => result.current.pan(0, 90));

@@ -191,6 +191,15 @@ export async function computeBundle(input: ComputeBundleInput): Promise<SessionB
 
   const pendingByCallId = new Map<string, Step>();
 
+  let openTurn: Step | undefined;
+  let turnOpenerAt: string | undefined;
+  const pushTurn = (at: string | undefined, durationMs?: number): Step => {
+    const turn: Step = { sessionId, seq: seq++, at, kind: 'turn', durationMs };
+    steps.push(turn);
+    turnCount++;
+    return turn;
+  };
+
   for (const { record } of records) {
     touch(record.timestamp);
 
@@ -205,6 +214,11 @@ export async function computeBundle(input: ComputeBundleInput): Promise<SessionB
         const model = message?.model;
         const isSynthetic = model === '<synthetic>';
         const at = normAt(record.timestamp);
+
+        if (hasTurnDuration && (turnOpenerAt !== undefined || !openTurn)) {
+          openTurn = pushTurn(turnOpenerAt ?? at);
+          turnOpenerAt = undefined;
+        }
 
         if (model && !isSynthetic) {
           if (!modelCounts.has(model)) modelOrder.push(model);
@@ -304,9 +318,10 @@ export async function computeBundle(input: ComputeBundleInput): Promise<SessionB
             unpairedToolResultCount++;
           }
         }
-        if (!hasTurnDuration && !record.isMeta && toolResults.length === 0) {
-          steps.push({ sessionId, seq: seq++, at: normAt(record.timestamp), kind: 'turn' });
-          turnCount++;
+        if (!record.isMeta && !record.isCompactSummary && toolResults.length === 0) {
+          const at = normAt(record.timestamp);
+          if (hasTurnDuration) turnOpenerAt = at;
+          else pushTurn(at);
         }
         break;
       }
@@ -324,14 +339,10 @@ export async function computeBundle(input: ComputeBundleInput): Promise<SessionB
           });
           compactionCount++;
         } else if (record.subtype === 'turn_duration') {
-          steps.push({
-            sessionId,
-            seq: seq++,
-            at: normAt(record.timestamp),
-            kind: 'turn',
-            durationMs: record.durationMs,
-          });
-          turnCount++;
+          if (openTurn) openTurn.durationMs = record.durationMs;
+          else pushTurn(turnOpenerAt ?? normAt(record.timestamp), record.durationMs);
+          openTurn = undefined;
+          turnOpenerAt = undefined;
         }
         break;
       }

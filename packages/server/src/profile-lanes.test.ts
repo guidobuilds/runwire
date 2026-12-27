@@ -42,6 +42,7 @@ describe('profile lanes endpoint', () => {
       expect(tree.scope).toBe('tree');
       expect(tree.agents.map((a) => a.id)).toEqual(['root/encoded', 'child']);
       expect(tree.callCount).toBe(2);
+      expect(tree.turns).toEqual([]);
       expect(JSON.stringify(tree)).not.toContain('SECRET');
       expect(await (await fetch(`${url}?scope=tree`)).json()).toEqual(tree);
       const ownResponse = await fetch(`${url}?scope=own`);

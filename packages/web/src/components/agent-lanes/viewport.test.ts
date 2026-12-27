@@ -45,33 +45,15 @@ it.each([
   expect(bucketSize(pixels)).toBe(size);
 });
 
-it('buckets by global index, dominant kind/tier and maximum context; ties use first call', () => {
-  const model = buildModel(fixture as LanesResponse);
-  const cols = model.cols.slice(0, 4).map((c, i) => ({
-    ...c,
-    kind: i < 3 ? ('look' as const) : ('exec' as const),
-    tier: i < 2 ? ('mid' as const) : ('high' as const),
-    contextPercent: i === 2 ? 90 : null,
-    promptInput: i === 2 ? 900 : null,
-    cacheBreak: i === 1 ? { rereadTokens: 500, pauseMs: null, modelChanged: false } : null,
-  }));
-  expect(bucket(cols, 4)).toEqual([
-    {
-      from: 0,
-      to: 3,
-      count: 4,
-      kind: 'look',
-      tier: 'mid',
-      maxContextPercent: 90,
-      maxPromptInput: 900,
-      cacheBreak: true,
-    },
+it('buckets by global index with the dominant kind; ties use the first call', () => {
+  const cols = buildModel(fixture as LanesResponse)
+    .cols.slice(0, 4)
+    .map((col, i) => ({ ...col, kind: i < 3 ? ('look' as const) : ('exec' as const) }));
+  expect(bucket(cols, 4)).toEqual([{ from: 0, to: 3, calls: cols, kind: 'look' }]);
+  expect(bucket(cols.slice(1), 2).map((b) => [b.from, b.to, b.calls.length, b.kind])).toEqual([
+    [0, 1, 1, 'look'],
+    [2, 3, 2, 'look'],
   ]);
-  expect(bucket(cols.slice(1), 2).map((b) => [b.from, b.to, b.count])).toEqual([
-    [0, 1, 1],
-    [2, 3, 2],
-  ]);
-  expect(bucket(cols, 1).map((b) => b.cacheBreak)).toEqual([false, true, false, false]);
   expect(bucket([], 4)).toEqual([]);
 });
 

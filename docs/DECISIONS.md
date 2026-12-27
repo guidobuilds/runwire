@@ -88,7 +88,7 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 93 | Cost | Sum of what the sessions in the tree reported. A stored `0` with output tokens is not reported. A partial sum is shown as a minimum with the count. Never estimated. |
 | 94 | Active time | Gaps of up to five minutes between steps, merged across parallel agents, plus time covered by running tools (at most 60 minutes per call, none for tools that wait for the user). Elapsed time is secondary. |
 | 95 | Zero-token calls | A call with no prompt input and no output is a harness echo and counts nowhere. Lanes keep the ones a tool step attaches to. |
-| 96 | Lanes | Lane height follows zoom (30–96 px) and adds the cached/new bar and then text. Hover only reads; a click opens the call in a side panel. |
+| 96 | Lanes | Lane height follows zoom (38–96 px, see D103) and adds text when a call is wide enough. Hover only reads; a click opens the call in a side panel. |
 | 97 | OpenCode reasoning | OpenCode stores reasoning apart from output. The adapter stores `output + reasoning` as `output` so D5 holds; mapping 1.3.0 re-imports existing sessions (D82). |
 | 98 | Orca session links (2026-12-22) | A session can be launched by at most one other session and can receive assignments and messages from many. Links live in `session_links`, apart from `parent_id`, across harnesses. Runwire says "no launcher detected", never "started by a person": Orca does not record that. |
 | 99 | Launched sessions in the list | They keep their own row, marked with the session that launched them, and also appear in that session's profile. |
@@ -96,18 +96,27 @@ Definitions and edge cases: [session-profile-redesign.md](session-profile-redesi
 | 101 | Transcripts and Orca data | They may be read locally to identify sessions. Only identifiers, enums and timestamps are stored; the rest is dropped before it leaves the reader. |
 | 102 | OpenWork | `openwork-v1.db` is an optional third origin of the OpenCode adapter. Its absence is normal and silent; a broken file does not stop the other origins. |
 
+## Execution chart (2026-12-27)
+
+| # | Topic | Decision |
+|---|---|---|
+| 103 | Execution block | A block stays one model call. Action, cache and events have separate zones, so a cache break is a full-height cut in a color nothing else uses, and tier is a glyph with a word instead of a color. |
+| 104 | Findings and layers | Findings are what to review (cache breaks, failed calls, context over the threshold, high tier on simple work). Layers are facts that can be hidden. Cache breaks are always drawn. Repeated-failure groups and the MCP indicator are removed: failures are listed one by one and MCP is already a block color. |
+| 105 | Turn marks | The lanes response adds the root session's turns and the chart marks where each one starts. Grouping the chart by turn is not included. |
+| 106 | Turn start | A `turn` step's `at` is when the turn started. Claude Code records the end of a turn, so its adapter pairs each turn with the prompt that opened it (mapping 2.3.0, re-imported by D82). Interrupted turns now count. |
+
 ## Binary releases (2026-12-22)
 
 Procedure: [releasing.md](releasing.md).
 
 | # | Topic | Decision |
 |---|---|---|
-| 103 | One version | The repo has one SemVer version, in the root `package.json`. Workspace packages stay private at `0.0.0`. A release is a `v<version>` tag on `main`; the workflow rejects a tag that does not match. |
-| 104 | One executable | Releases are `bun build --compile` executables with the web UI embedded; `runwire serve` serves it on the same origin as the API. From source the server stays API-only and Vite serves the UI. The executable never loads `.env` or `bunfig.toml` from the working directory: a `bunfig.toml` preload would run a project's code. |
-| 105 | Bun version | Pinned exactly in `packageManager`, read by CI and releases, because the runtime ships inside the executable. 1.4.5 over 1.5.0 at the time: the 1.5.0 executable was 46 % larger (166 MB against 114 MB) and the release was four days old. `bun compile` (ahead-of-time) is experimental and not used. |
-| 106 | Installers | `install.sh` and `install.ps1` are release assets. They verify SHA-256 and run the binary before replacing the installed one. The shell installer never edits shell profiles. There is no self-update command and no update check: Runwire makes no network calls. |
-| 107 | Release targets | macOS and Linux (glibc) on arm64 and x64, Windows on x64. Each is built and smoke-tested on its own platform, not cross-compiled. |
-| 108 | Host header | A server bound to loopback only answers requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]`, on any port, and returns `403` otherwise. Without it, a website could point its own name at loopback (DNS rebinding) and read the API as same-origin. Any port is accepted so SSH tunnels work. A non-loopback bind (`--expose`) skips the check: its valid names are unknown and the API is already open to the network. |
+| 107 | One version | The repo has one SemVer version, in the root `package.json`. Workspace packages stay private at `0.0.0`. A release is a `v<version>` tag on `main`; the workflow rejects a tag that does not match. |
+| 108 | One executable | Releases are `bun build --compile` executables with the web UI embedded; `runwire serve` serves it on the same origin as the API. From source the server stays API-only and Vite serves the UI. The executable never loads `.env` or `bunfig.toml` from the working directory: a `bunfig.toml` preload would run a project's code. |
+| 109 | Bun version | Pinned exactly in `packageManager`, read by CI and releases, because the runtime ships inside the executable. 1.4.5 over 1.5.0 at the time: the 1.5.0 executable was 46 % larger (166 MB against 114 MB) and the release was four days old. `bun compile` (ahead-of-time) is experimental and not used. |
+| 110 | Installers | `install.sh` and `install.ps1` are release assets. They verify SHA-256 and run the binary before replacing the installed one. The shell installer never edits shell profiles. There is no self-update command and no update check: Runwire makes no network calls. |
+| 111 | Release targets | macOS and Linux (glibc) on arm64 and x64, Windows on x64. Each is built and smoke-tested on its own platform, not cross-compiled. |
+| 112 | Host header | A server bound to loopback only answers requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]`, on any port, and returns `403` otherwise. Without it, a website could point its own name at loopback (DNS rebinding) and read the API as same-origin. Any port is accepted so SSH tunnels work. A non-loopback bind (`--expose`) skips the check: its valid names are unknown and the API is already open to the network. |
 
 ## Proposed (not implemented)
 

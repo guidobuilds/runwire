@@ -11,6 +11,13 @@ const KIND_LABELS: Record<LaneCallKind, string> = {
   reply: 'Reply',
 };
 
+export const TIER_NAMES = { high: 'High', mid: 'Mid', low: 'Low' } as const;
+export const UNKNOWN_TIER = 'Tier unknown';
+
+export function tierName(tier: LaneColumn['tier']): string {
+  return tier ? TIER_NAMES[tier] : UNKNOWN_TIER;
+}
+
 type PromptParts = Pick<LaneColumn, 'promptInput' | 'cachedInput'>;
 
 export function kindLabel(kind: LaneCallKind): string {
@@ -20,6 +27,13 @@ export function kindLabel(kind: LaneCallKind): string {
 export function callKindLabel(call: Pick<LaneColumn, 'kind' | 'tools'>): string {
   const label = KIND_LABELS[call.kind];
   return call.tools > 1 ? `${label} ×${call.tools}` : label;
+}
+
+const FULL_LABEL_WIDTH = 118;
+
+export function callBlockLabel(call: Pick<LaneColumn, 'kind' | 'tools'>, width: number): string {
+  const label = callKindLabel(call);
+  return width < FULL_LABEL_WIDTH ? label.replace(KIND_LABELS.look, 'Read') : label;
 }
 
 export function hitRate({ promptInput, cachedInput }: PromptParts): number | null {

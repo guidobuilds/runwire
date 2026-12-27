@@ -29,7 +29,7 @@ packages/adapter-pi/           Pi and Gentle Shell adapters
 packages/adapter-codex/        Codex adapter
 packages/orchestrator-orca/    Orca session links ([orca.md](orca.md))
 packages/cli/                  composition root (D76): adapter registry + the `runwire` command
-packages/server/               local HTTP API over SQLite; also serves the web UI in release binaries (D104)
+packages/server/               local HTTP API over SQLite; also serves the web UI in release binaries (D108)
 packages/web/                  web explorer; talks to the server over HTTP only
 scripts/                       dev server, release build, smoke test and installers ([releasing.md](releasing.md))
 fixtures/<harness>/            redacted sessions: versions, subagents, canary, malformed
@@ -205,7 +205,7 @@ session_links(id PK, source, at, dispatch_id, message_type,
 |---|---|
 | `call` | `model_id`, `uncached_input` … `reasoning_output` |
 | `tool` | `model_id`, `tool_category`, `tool_name`, `mcp_server`, `mcp_tool`, `skill_name`, `call_id`, `child_id`, `duration_ms`, `error` |
-| `turn` | `duration_ms` |
+| `turn` | `duration_ms`; `at` is when the turn started |
 | `harness` | `tool_name` (event name, e.g. `hook:PreToolUse`) |
 | `compaction` | `compaction_trigger`, `pre_tokens`, `post_tokens` |
 | `model-change`, `mode-change` | `from_value`, `to_value` |
