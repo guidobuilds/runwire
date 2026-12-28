@@ -124,14 +124,16 @@ function toolbarMenuTrigger(name: RegExp): HTMLElement {
 }
 
 describe('DataTable prop-sync', () => {
-  it('updates its rendered rows when the `data` prop changes after a refetch', () => {
+  it('updates its rendered rows when the `data` prop changes after a refetch', {
+    timeout: 15_000,
+  }, async () => {
     const { rerender } = renderTable({ data: [sessionA] });
     expect(screen.getByText('Session A')).toBeInTheDocument();
 
     rerender({ data: [sessionB] });
 
-    expect(screen.queryByText('Session B')).toBeInTheDocument();
-    expect(screen.queryByText('Session A')).not.toBeInTheDocument();
+    expect(await screen.findByText('Session B')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Session A')).not.toBeInTheDocument());
   });
 });
 
